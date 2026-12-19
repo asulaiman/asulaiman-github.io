@@ -592,15 +592,23 @@ const roadNormal = normalFrom(512, 512, (g) => {
 for (const t of [wetTex, roadNormal]) t.wrapT = T.RepeatWrapping;
 const road = new T.Mesh(new T.PlaneGeometry(16, 416), new T.MeshStandardMaterial({map:roadTex, roughnessMap:wetTex, metalnessMap:wetTex, normalMap:roadNormal, color:new T.Color(0.62, 0.64, 0.7), normalScale:new T.Vector2(0.9, 0.9), roughness:1, metalness:1, envMapIntensity:1.2}));
 road.receiveShadow = true;
-const roadU = {uRoadDist:{value:0}, uNoTram:{value:NO_TRAM_MASK}};
+const roadU = {uRoadDist:{value:0}, uNoTram:{value:NO_TRAM_MASK}, uDetOn:{value:0}, uDet:{value:null}, uNorA:{value:null}, uNorP:{value:null}};
+{ // scanned asphalt and concrete paving (Poly Haven, CC0) layered over the painted street, tiled in metres so it scrolls with the road
+  const flat = new T.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1); flat.needsUpdate = true; roadU.uDet.value = roadU.uNorA.value = roadU.uNorP.value = flat;
+  if (!/[?&]classic\b/.test(location.search)) { let n = 0; const ld = new T.TextureLoader(), an = renderer.capabilities.getMaxAnisotropy();
+    for (const [u, f] of [['uDet', 'street-detail'], ['uNorA', 'street-asphalt-nor'], ['uNorP', 'street-pavement-nor']]) ld.load('img/' + f + '.jpg', t => { t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = an; roadU[u].value = t; if (++n === 3) roadU.uDetOn.value = 1; }); } }
 road.material.onBeforeCompile = sh => {
   Object.assign(sh.uniforms, roadU);
   sh.vertexShader = 'varying float vRoadZ;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vRoadZ = (modelMatrix * vec4(transformed, 1.0)).z;');
   const R = c => T.ShaderChunk[c].replace(/vUv/g, 'vUvR');
-  sh.fragmentShader = 'varying float vRoadZ; uniform float uRoadDist; uniform float uNoTram;\n' + sh.fragmentShader
+  sh.fragmentShader = 'varying float vRoadZ; uniform float uRoadDist; uniform float uNoTram; uniform float uDetOn; uniform sampler2D uDet, uNorA, uNorP;\n' + sh.fragmentShader
     .replace('#include <map_fragment>', `vec2 vUvR = vUv; { float di = mod(floor((uRoadDist - vRoadZ) / ${DLEN}.0), ${NDIST}.0); float nt = mod(floor(uNoTram / pow(2.0, di) + 0.001), 2.0);
-      if (nt > 0.5 && abs(fract(vUv.x) - 0.5) < 0.0718) vUvR.x += 0.1525; }\n` + R('map_fragment'))
-    .replace('#include <roughnessmap_fragment>', R('roughnessmap_fragment')).replace('#include <metalnessmap_fragment>', R('metalnessmap_fragment')).replace('#include <normal_fragment_maps>', R('normal_fragment_maps'));
+      if (nt > 0.5 && abs(fract(vUv.x) - 0.5) < 0.0718) vUvR.x += 0.1525; }\n` + R('map_fragment') + `
+    { vec2 wm = vUv * 16.0; float sd = step(0.3, abs(vUv.x - 0.5)); // metres; sd = 1 on the sidewalks
+      float m = mix(texture2D(uDet, wm / 3.0).r, texture2D(uDet, wm / 2.0).g, sd);
+      diffuseColor.rgb *= mix(1.0, 0.1 + m * 1.8, uDetOn); }\n`)
+    .replace('#include <roughnessmap_fragment>', R('roughnessmap_fragment')).replace('#include <metalnessmap_fragment>', R('metalnessmap_fragment')).replace('#include <normal_fragment_maps>', R('normal_fragment_maps').replace('mapN.xy *= normalScale;', `mapN.xy *= normalScale;
+      { vec2 wm = vUv * 16.0; float sd = step(0.3, abs(vUv.x - 0.5)); vec3 dn = mix(texture2D(uNorA, wm / 3.0).xyz, texture2D(uNorP, wm / 2.0).xyz, sd) * 2.0 - 1.0; mapN.xy += dn.xy * uDetOn * mix(1.6, 2.2, sd) * smoothstep(0.12, 0.45, roughnessFactor); } // puddles stay mirror-flat`));
 };
 function inPuddle(x, z) { // is this spot on the road inside one of the painted puddles, given how far the road has scrolled?
   const px = (x + 8) * 32, v = (20 - z) / 16 + roadTex.offset.y, py = (1 - (v - Math.floor(v))) * 512;
@@ -746,8 +754,15 @@ function makeTree(seed, o) { // a branching trunk with leaf clusters at the twig
   grow(new T.Vector3(0, 0, 0), new T.Vector3(0.03, 1, 0.02).normalize(), o.h * 0.38, o.r, 4);
   const wood = new T.BufferGeometry(); wood.setAttribute('position', new T.Float32BufferAttribute(wp, 3)); wood.setAttribute('normal', new T.Float32BufferAttribute(wn, 3));
   const leaves = new T.BufferGeometry(); leaves.setAttribute('position', new T.Float32BufferAttribute(lp, 3)); leaves.setAttribute('normal', new T.Float32BufferAttribute(ln, 3)); leaves.setAttribute('uv', new T.Float32BufferAttribute(lu, 2)); leaves.setAttribute('color', new T.Float32BufferAttribute(lc, 3));
-  return geoCache[key] = {wood, leaves};
+  const r = geoCache[key] = {wood, leaves}; TREES.push({seed, o, r}); if (EZT) swapTree(TREES[TREES.length - 1]); return r;
 }
+let EZT = null; const TREES = []; // EZ-Tree models replace the procedural trees in place once they load
+function swapTree(e) { const young = e.o.h < 9, src = EZT[young ? 'young' : (e.seed % 2 ? 'maple' : 'oak')], s = e.o.h / 10, ry = e.seed * 2.39;
+  for (const part of ['wood', 'leaves']) { const g = src[part].clone(); g.rotateY(ry); g.scale(s * 0.78, s, s * 0.78);
+    if (part === 'leaves') { const n = g.attributes.position.count, cl = new Float32Array(n * 3), c = new T.Color();
+      for (let i = 0; i < n; i += 4) { const k = hh(e.seed * 17.3 + i * 0.37); c.set(AUTUMN[Math.floor(k * AUTUMN.length)]).multiplyScalar(1.0 + hh(i * 1.7 + e.seed) * 0.45); for (let v = i; v < Math.min(n, i + 4); v++) cl.set([c.r, c.g, c.b], v * 3); }
+      g.setAttribute('color', new T.BufferAttribute(cl, 3)); }
+    e.r[part].copy(g); e.r[part].computeBoundingBox(); e.r[part].computeBoundingSphere(); g.dispose(); } }
 const awnMats = {};
 function awningMat(c) { // striped canvas
   return awnMats[c] || (awnMats[c] = new T.MeshStandardMaterial({side:T.DoubleSide, roughness:0.88, envMapIntensity:0.4, map:(() => { const t = canvasTex(128, 32, (g) => {
@@ -1366,7 +1381,7 @@ function build(type, o) {
       for (const dx of [-4.9, 4.9]) for (const y of [1.36, 2.9, 4.4]) cyl(g, 0.04, 1.2, pipe, dx, y, 0).rotation.x = Math.PI / 2;
       for (const dz of [-0.48, 0, 0.48]) box(g, 10.4, 0.07, 0.44, 0x8a6a3a, 0, 3.0, dz);
       const br = cyl(g, 0.035, 10.3, pipe, 0, 3.65, 0.6); br.rotation.z = 1.42; const b2 = cyl(g, 0.035, 10.3, pipe, 0, 3.65, -0.6); b2.rotation.z = -1.42; break; }
-    case 'zombie': { if (!o.who && MODELS.zombie) { rigged(g, 'zombie', 1.8, 0, ZOMBIE_FACE); play(g, o.fast ? 'Run_Arms' : 'Walk'); break; }
+    case 'zombie': { const zv = ZVARS.filter(k => MODELS[k]); if (!o.who && zv.length) { rigged(g, zv[Math.floor(Math.random() * zv.length)], 1.8, 0, ZOMBIE_FACE); play(g, o.fast && g.userData.act.Run_Arms ? 'Run_Arms' : o.fast ? 'Run' : 'Walk'); break; }
       const w = o.who && WHO[o.who], z = person({zombie:true, who:o.who, skin:w ? w.skin : o.fast ? 0xa9b878 : 0x8a9c74, top:w ? w.top : o.top, legs:w ? w.legs : 0x2b2f3a, tie:o.tie || o.who === 'ford'}); z.rotation.y = Math.PI; g.add(z); g.userData.z = z;
       if (w) { const tg = nameTag(w.name); tg.position.y = o.who === 'chow' ? 2.15 : 2.4; g.add(tg); } break; }
     case 'coyote': if (MODELS.coyote) { rigged(g, 'coyote', 0, 2.3, COYOTE_FACE); play(g, 'Run'); break; } buildCoyote(g); g.rotation.y = Math.PI; g.scale.setScalar(2.2); break;
@@ -1461,18 +1476,26 @@ function nameTag(name) {
   const sp = new T.Sprite(m); sp.scale.set(1.55, 0.47, 1); return sp;
 }
 const ZOMBIE_FACE = 0, COYOTE_FACE = Math.PI, MODELS = {}; // rigged models made in Blender; until they arrive (or if they fail) the hand-built figures stand in
-if (T.GLTFLoader && T.SkeletonUtils && !/[?&]classic\b/.test(location.search)) for (const k of ['zombie', 'coyote']) new T.GLTFLoader().load('models/' + k + '.json', gl => {
+if (T.GLTFLoader && T.SkeletonUtils && !/[?&]classic\b/.test(location.search)) for (const k of ['zombie', 'coyote', 'zombie_chubby', 'zombie_ribcage', 'zombie_arm']) new T.GLTFLoader().load('models/' + k + '.json', gl => {
   gl.scene.traverse(m => { if (m.isMesh) { m.frustumCulled = false; if (m.material.isMeshStandardMaterial) { m.material.metalness = 0; m.material.roughness = 0.85; } } });
   const box = new T.Box3().setFromObject(gl.scene);
   MODELS[k] = {scene:gl.scene, clips:Object.fromEntries(gl.animations.map(a => [a.name, a])), size:box.getSize(new T.Vector3()), minY:box.min.y};
 }, undefined, err => console.warn('model ' + k + ' failed, using the built-in figure', err));
+if (T.GLTFLoader && !/[?&]classic\b/.test(location.search)) new T.GLTFLoader().load('models/trees.json', gl => { const ez = {};
+  gl.scene.traverse(o => { if (!o.isMesh) return; const [nm, part] = o.name.split('_'); o.updateWorldMatrix(true, false); const g = o.geometry.clone().applyMatrix4(o.matrixWorld); (ez[nm] = ez[nm] || {})[part === 'wood' ? 'wood' : 'leaves'] = g;
+    if (part === 'wood' && !barkMat.map) { barkMat.map = o.material.map; barkMat.normalMap = o.material.normalMap; barkMat.normalScale.set(1.2, 1.2); barkMat.color.set(0x9a9088); barkMat.needsUpdate = true; }
+    if (part !== 'wood' && o.material.map) { leafMat.map = o.material.map; leafMat.alphaTest = 0.45; leafMat.needsUpdate = true; } });
+  if (ez.maple && ez.oak && ez.young) { EZT = ez; for (const e of TREES) swapTree(e); } }, undefined, e => console.warn('trees', e));
 if (T.GLTFLoader && !/[?&]classic\b/.test(location.search)) new T.GLTFLoader().load('models/street.json', gl => { // photoscanned street props (Poly Haven), cut down in Blender
   const parts = {}; for (const c of gl.scene.children) { c.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; if (m.material.isMeshStandardMaterial) m.material.envMapIntensity = 0.6; } }); parts[c.name] = c; }
   MODELS.street = parts; for (const q of clutter) fillClutter(q);
 }, undefined, err => console.warn('street props failed, kerbs stay clear', err));
+const ZVARS = ['zombie', 'zombie_chubby', 'zombie_ribcage', 'zombie_arm']; // Quaternius zombie kit: basic, chubby, ribcage, one-armed
 function rigged(g, k, height, len, face) {
-  const M = MODELS[k], m = T.SkeletonUtils.clone(M.scene), sc = height ? height / M.size.y : len / Math.max(M.size.x, M.size.z);
-  m.scale.setScalar(sc); m.position.y = -M.minY * sc; m.rotation.y = face; g.add(m);
+  const M = MODELS[k], ref = k.startsWith('zombie') && MODELS.zombie ? MODELS.zombie : M; // variants keep their own proportions, at the basic zombie's scale
+  const m = T.SkeletonUtils.clone(M.scene), sc = height ? height / ref.size.y : len / Math.max(M.size.x, M.size.z);
+  m.position.y = -M.minY * sc;
+  m.scale.setScalar(sc); m.rotation.y = face; g.add(m);
   const mix = new T.AnimationMixer(m), act = {}; for (const n in M.clips) act[n] = mix.clipAction(M.clips[n]);
   Object.assign(g.userData, {mix, act, model:m}); }
 function play(g, name, once) { const u = g.userData, a = u.act[name]; if (!a || u.cur === name) return a;
@@ -1774,7 +1797,7 @@ function update(dt) {
       if (e.dead > 0) { e.dead += dt; e.z += dz; e.mesh.position.z = e.z; const U = e.mesh.userData; if (U.mix) { play(e.mesh, 'Death', true); U.mix.update(dt); e.mesh.position.y = -Math.max(0, e.dead - 1.4) * 0.4; } else { e.mesh.rotation.x = Math.min(1.5, e.dead * 7); e.mesh.position.y = -e.dead * 0.2; } continue; }
       if (e.who && !e.said && e.z > -62) { e.said = true; toast('Zombie ' + WHO[e.who].name + ' ahead!'); }
       if (e.stun > 0) e.stun -= dt; else { const wait = e.fast ? dodgeScaffold(e, dt) : roam(e, dt, false); if (!wait) e.z += e.vs * dt; if (!e.fast) e.mesh.rotation.y = clamp(Math.atan2(e.lv || 0, Math.max(e.vs, 0.5)), -0.9, 0.9); } if (e.fast && e.z < -6 && !((e.swerve = Math.max(0, (e.swerve || 0) - dt)) > 0)) { const sx = 2.6 * dt; e.x += clamp(P.x - e.x, -sx, sx); e.mesh.position.x = e.x; }
-      const U = e.mesh.userData; if (U.mix) { const run = e.fast || e.vs > 2.6, a = play(e.mesh, e.stun > 0 ? 'HitReact' : e.fast ? 'Run_Arms' : run ? 'Run' : 'Walk'); if (a) a.timeScale = e.stun > 0 ? 1 : e.fast ? 1.25 : clamp(e.vs / (run ? 3.6 : 1.5), 0.7, 1.7); U.mix.update(dt); }
+      const U = e.mesh.userData; if (U.mix) { const run = e.fast || e.vs > 2.6, a = play(e.mesh, e.stun > 0 ? 'HitReact' : e.fast && U.act.Run_Arms ? 'Run_Arms' : run ? 'Run' : 'Walk'); if (a) a.timeScale = e.stun > 0 ? 1 : e.fast ? 1.25 : clamp(e.vs / (run ? 3.6 : 1.5), 0.7, 1.7); U.mix.update(dt); }
       else { pose(e.mesh.userData.z, e.stun > 0 ? e.ph : S.t * (e.fast ? 14 : 3.8 * clamp(e.vs, 1.2, 4)) + e.ph); if (e.who) e.mesh.userData.z.rotation.x = e.stun > 0 ? 0.35 : 0; }
     } else if (e.type === 'coyote') {
       if (!e.howled && e.z > -78) { e.howled = true; tone(500, 0.5, 'sine', 0.05, 900); setTimeout(() => tone(880, 0.7, 'sine', 0.04, 560), 380); toast('Coyotes on the street!'); }
@@ -1937,7 +1960,7 @@ $('mute').addEventListener('click', e => { S.muted = !S.muted; e.currentTarget.t
 document.addEventListener('visibilitychange', () => { if (document.hidden && S.mode === 'play') togglePause(); });
 
 // test hook: lets an automated check read state and jump ahead
-window.__hogtown = {S, P, inPuddle, add, slide, jump, blockerAt, roam, models: () => Object.keys(MODELS), kerb: () => ({clutter:clutter.filter(q => q.g.visible).length, props:props.filter(q => q.g.visible).length, reach:buildings.map(b => +(b.reach || 0).toFixed(2))}), info: () => { const i = renderer.info.render; return {calls:i.calls, tris:i.triangles}; }, ents: () => ents, reskin: () => { buildings.forEach(skin); inters.forEach(setInter); }};
+window.__hogtown = {S, P, inPuddle, add, slide, jump, blockerAt, roam, models: () => Object.keys(MODELS).concat(EZT ? ["trees"] : []), kerb: () => ({clutter:clutter.filter(q => q.g.visible).length, props:props.filter(q => q.g.visible).length, reach:buildings.map(b => +(b.reach || 0).toFixed(2))}), info: () => { const i = renderer.info.render; return {calls:i.calls, tris:i.triangles}; }, treeProps: () => props.filter(q => { let f = false; q.g.traverse(o => { if (o.material === leafMat) f = true; }); return f; }).map(q => [q.g.position.x, q.g.position.z, q.g.visible]), ents: () => ents, reskin: () => { buildings.forEach(skin); inters.forEach(setInter); }};
 
 resize(); for (const b of buildings) skin(b);
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { for (const k in signTex) delete signTex[k]; for (const k in storeTex) delete storeTex[k]; makeBoards(); buildings.forEach(skin); inters.forEach(setInter); });

@@ -22,3 +22,9 @@ CC BY-SA 4.0: https://creativecommons.org/licenses/by-sa/4.0/ · CC BY 4.0: http
 - `zombie.json`: "Zombie Basic" from the Zombie Apocalypse Kit by Quaternius (quaternius.com), CC0 1.0. Trimmed to five animations and colour-graded in Blender.
 - `coyote.json`: "Fox" from the Khronos glTF Sample Assets. Model by PixelMannen (CC0 1.0); rigging and animation by tomkranis (CC BY 4.0); glTF conversion by @AsoboStudio and @scurest (CC BY 4.0). Recoloured as a coyote, welded and smooth-shaded in Blender.
 - `street.json`: street props from Poly Haven (polyhaven.com), CC0 1.0: "Metal Trash Can", "Concrete Road Barrier", "Utility Box 01", "Trashbag" and "Old Tyre". Cut from up to 61k to 1.2k–2.5k triangles each, textures reduced to 256–512 px and combined into one file in Blender.
+- `zombie_chubby.json`, `zombie_ribcage.json`, `zombie_arm.json`: "Zombie Chubby", "Zombie Ribcage" and "Zombie Arm" from the same Quaternius Zombie Apocalypse Kit, CC0 1.0, graded the same way.
+- `trees.json`: three street trees generated with EZ-Tree by Daniel Greenheck (github.com/dgreenheck/ez-tree), MIT licence, from its Ash Medium, Oak Medium and Ash Small presets (bark and leaf textures ship with the library). Leaves thinned for late autumn and turned greyscale so the game tints each one; textures reduced to 128–256 px.
+
+## Road and sidewalk textures
+
+- `street-detail.jpg`, `street-asphalt-nor.jpg`, `street-pavement-nor.jpg`: built from "Asphalt 03" and "Concrete Pavement" on Poly Haven (polyhaven.com), CC0 1.0. Colour maps reduced to contrast-normalised luminance and packed into one image; normal maps resized to 512 px.
