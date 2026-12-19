@@ -16,3 +16,8 @@ companion) is shared under the same licence as its source.
 | `uptown-keg*.jpg` | [The Keg at Yonge and Eglinton in Toronto.jpg](https://commons.wikimedia.org/wiki/File:The_Keg_at_Yonge_and_Eglinton_in_Toronto.jpg) | Raysonho | CC0 |
 
 CC BY-SA 4.0: https://creativecommons.org/licenses/by-sa/4.0/ · CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+## 3D models (`../models/`)
+
+- `zombie.json`: "Zombie Basic" from the Zombie Apocalypse Kit by Quaternius (quaternius.com), CC0 1.0. Trimmed to five animations and colour-graded in Blender.
+- `coyote.json`: "Fox" from the Khronos glTF Sample Assets. Model by PixelMannen (CC0 1.0); rigging and animation by tomkranis (CC BY 4.0); glTF conversion by @AsoboStudio and @scurest (CC BY 4.0). Recoloured as a coyote, welded and smooth-shaded in Blender.

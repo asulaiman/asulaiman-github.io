@@ -188,6 +188,8 @@ button:focus-visible{outline:3px solid var(--sodium);outline-offset:2px}
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/SkeletonUtils.js"></script>
 <script>
 (() => {
 'use strict';
@@ -1348,9 +1350,10 @@ function build(type, o) {
       for (const dx of [-4.9, 4.9]) for (const y of [1.36, 2.9, 4.4]) cyl(g, 0.04, 1.2, pipe, dx, y, 0).rotation.x = Math.PI / 2;
       for (const dz of [-0.48, 0, 0.48]) box(g, 10.4, 0.07, 0.44, 0x8a6a3a, 0, 3.0, dz);
       const br = cyl(g, 0.035, 10.3, pipe, 0, 3.65, 0.6); br.rotation.z = 1.42; const b2 = cyl(g, 0.035, 10.3, pipe, 0, 3.65, -0.6); b2.rotation.z = -1.42; break; }
-    case 'zombie': { const w = o.who && WHO[o.who], z = person({zombie:true, who:o.who, skin:w ? w.skin : o.fast ? 0xa9b878 : 0x8a9c74, top:w ? w.top : o.top, legs:w ? w.legs : 0x2b2f3a, tie:o.tie || o.who === 'ford'}); z.rotation.y = Math.PI; g.add(z); g.userData.z = z;
+    case 'zombie': { if (!o.who && MODELS.zombie) { rigged(g, 'zombie', 1.8, 0, ZOMBIE_FACE); play(g, o.fast ? 'Run_Arms' : 'Walk'); break; }
+      const w = o.who && WHO[o.who], z = person({zombie:true, who:o.who, skin:w ? w.skin : o.fast ? 0xa9b878 : 0x8a9c74, top:w ? w.top : o.top, legs:w ? w.legs : 0x2b2f3a, tie:o.tie || o.who === 'ford'}); z.rotation.y = Math.PI; g.add(z); g.userData.z = z;
       if (w) { const tg = nameTag(w.name); tg.position.y = o.who === 'chow' ? 2.15 : 2.4; g.add(tg); } break; }
-    case 'coyote': buildCoyote(g); g.rotation.y = Math.PI; g.scale.setScalar(2.2); break;
+    case 'coyote': if (MODELS.coyote) { rigged(g, 'coyote', 0, 2.3, COYOTE_FACE); play(g, 'Run'); break; } buildCoyote(g); g.rotation.y = Math.PI; g.scale.setScalar(2.2); break;
     case 'cyclist': buildCyclist(g, o); g.rotation.y = o.dir > 0 ? -Math.PI / 2 : Math.PI / 2; break;
     case 'token': { const c = cyl(g, 0.26, 0.06, emit(0xe8b93a, 1.8), 0, 0, 0); c.rotation.x = Math.PI / 2; const i = cyl(g, 0.12, 0.07, bas(0x9a7418), 0, 0, 0); i.rotation.x = Math.PI / 2; break; }
     case 'puck': cyl(g, 0.3, 0.16, 0x0b0d12, 0, 0, 0); cyl(g, 0.3, 0.02, 0x4a505c, 0, 0.09, 0); glow(g, 0xffb347, 2.2, 0, 0, 0, 0.6); break;
@@ -1441,6 +1444,20 @@ function nameTag(name) {
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#9ad06a'; g.font = '600 24px ' + DISP; g.fillText('Z O M B I E', 192, 30); g.fillStyle = '#fff'; g.font = '800 54px ' + DISP; g.fillText(name.toUpperCase(), 192, 76, 350); })}));
   const sp = new T.Sprite(m); sp.scale.set(1.55, 0.47, 1); return sp;
 }
+const ZOMBIE_FACE = 0, COYOTE_FACE = Math.PI, MODELS = {}; // rigged models made in Blender; until they arrive (or if they fail) the hand-built figures stand in
+if (T.GLTFLoader && T.SkeletonUtils && !/[?&]classic\b/.test(location.search)) for (const k of ['zombie', 'coyote']) new T.GLTFLoader().load('models/' + k + '.json', gl => {
+  gl.scene.traverse(m => { if (m.isMesh) { m.frustumCulled = false; if (m.material.isMeshStandardMaterial) { m.material.metalness = 0; m.material.roughness = 0.85; } } });
+  const box = new T.Box3().setFromObject(gl.scene);
+  MODELS[k] = {scene:gl.scene, clips:Object.fromEntries(gl.animations.map(a => [a.name, a])), size:box.getSize(new T.Vector3()), minY:box.min.y};
+}, undefined, err => console.warn('model ' + k + ' failed, using the built-in figure', err));
+function rigged(g, k, height, len, face) {
+  const M = MODELS[k], m = T.SkeletonUtils.clone(M.scene), sc = height ? height / M.size.y : len / Math.max(M.size.x, M.size.z);
+  m.scale.setScalar(sc); m.position.y = -M.minY * sc; m.rotation.y = face; g.add(m);
+  const mix = new T.AnimationMixer(m), act = {}; for (const n in M.clips) act[n] = mix.clipAction(M.clips[n]);
+  Object.assign(g.userData, {mix, act, model:m}); }
+function play(g, name, once) { const u = g.userData, a = u.act[name]; if (!a || u.cur === name) return a;
+  if (once) { a.setLoop(T.LoopOnce, 1); a.clampWhenFinished = true; }
+  a.reset().play(); if (u.cur) u.act[u.cur].crossFadeTo(a, once ? 0.12 : 0.3, false); u.cur = name; a.time = once ? 0 : Math.random() * a.getClip().duration; return a; }
 function buildCoyote(g) { // lean, long-legged, bushy tail, eyes that catch the light
   const fur = lam(0xc4a272), dk = lam(0x5a4632), lt = lam(0xf0e6cc), body = new T.Group(); g.add(body);
   const bg = geoCache.coyote || (geoCache.coyote = loft('coyRaw', [[-0.46, 0.06, 0.07], [-0.32, 0.105, 0.125], [0, 0.115, 0.135], [0.26, 0.125, 0.155], [0.42, 0.1, 0.125], [0.5, 0.055, 0.07]], 12).clone().rotateX(-Math.PI / 2));
@@ -1729,16 +1746,18 @@ function update(dt) {
   S.fr = (S.fr || 0) + 1; S.dz = dz;
   for (const e of ents) {
     if (e.type === 'zombie') {
-      if (e.dead > 0) { e.dead += dt; e.z += dz; e.mesh.position.z = e.z; e.mesh.rotation.x = Math.min(1.5, e.dead * 7); e.mesh.position.y = -e.dead * 0.2; continue; }
+      if (e.dead > 0) { e.dead += dt; e.z += dz; e.mesh.position.z = e.z; const U = e.mesh.userData; if (U.mix) { play(e.mesh, 'Death', true); U.mix.update(dt); e.mesh.position.y = -Math.max(0, e.dead - 1.4) * 0.4; } else { e.mesh.rotation.x = Math.min(1.5, e.dead * 7); e.mesh.position.y = -e.dead * 0.2; } continue; }
       if (e.who && !e.said && e.z > -62) { e.said = true; toast('Zombie ' + WHO[e.who].name + ' ahead!'); }
       if (e.stun > 0) e.stun -= dt; else { const wait = e.fast ? dodgeScaffold(e, dt) : roam(e, dt, false); if (!wait) e.z += e.vs * dt; if (!e.fast) e.mesh.rotation.y = clamp(Math.atan2(e.lv || 0, Math.max(e.vs, 0.5)), -0.9, 0.9); } if (e.fast && e.z < -6 && !((e.swerve = Math.max(0, (e.swerve || 0) - dt)) > 0)) { const sx = 2.6 * dt; e.x += clamp(P.x - e.x, -sx, sx); e.mesh.position.x = e.x; }
-      pose(e.mesh.userData.z, e.stun > 0 ? e.ph : S.t * (e.fast ? 14 : 3.8 * clamp(e.vs, 1.2, 4)) + e.ph); if (e.who) e.mesh.userData.z.rotation.x = e.stun > 0 ? 0.35 : 0;
+      const U = e.mesh.userData; if (U.mix) { const run = e.fast || e.vs > 2.6, a = play(e.mesh, e.stun > 0 ? 'HitReact' : e.fast ? 'Run_Arms' : run ? 'Run' : 'Walk'); if (a) a.timeScale = e.stun > 0 ? 1 : e.fast ? 1.25 : clamp(e.vs / (run ? 3.6 : 1.5), 0.7, 1.7); U.mix.update(dt); }
+      else { pose(e.mesh.userData.z, e.stun > 0 ? e.ph : S.t * (e.fast ? 14 : 3.8 * clamp(e.vs, 1.2, 4)) + e.ph); if (e.who) e.mesh.userData.z.rotation.x = e.stun > 0 ? 0.35 : 0; }
     } else if (e.type === 'coyote') {
       if (!e.howled && e.z > -78) { e.howled = true; tone(500, 0.5, 'sine', 0.05, 900); setTimeout(() => tone(880, 0.7, 'sine', 0.04, 560), 380); toast('Coyotes on the street!'); }
       if (e.flee) { e.x += e.flee * 9 * dt; e.mesh.position.x = e.x; e.mesh.position.y = 0; e.mesh.rotation.y = Math.PI + Math.atan2(e.flee * 9, 0.6); if (Math.abs(e.x) > 9) e.gone = true; }
       else { const wait = roam(e, dt, true); if (!wait) e.z += e.vs * dt; e.mesh.rotation.y = Math.PI + clamp(Math.atan2(e.lv || 0, Math.max(e.vs, 1)), -0.9, 0.9);
         if (e.hop) { e.hop = Math.max(0, e.hop - dt); e.mesh.position.y = Math.sin(Math.PI * (1 - e.hop / (e.hopDur || 0.5))) * (e.hopH || 1.1); if (!e.hop) e.mesh.position.y = 0; } }
-      const u = e.mesh.userData, ph = S.t * 17 + e.ph; u.legs[0].rotation.x = Math.sin(ph) * 0.95; u.legs[1].rotation.x = Math.sin(ph + 0.5) * 0.95; u.legs[2].rotation.x = Math.sin(ph + 2.6) * 0.95; u.legs[3].rotation.x = Math.sin(ph + 3.1) * 0.95; u.body.position.y = Math.abs(Math.sin(ph)) * 0.07; u.body.rotation.x = Math.sin(ph) * 0.06;
+      if (e.mesh.userData.mix) { const a = play(e.mesh, 'Run'); if (a) a.timeScale = clamp(e.vs / 6, 0.75, 1.6); e.mesh.userData.mix.update(dt); }
+      else { const u = e.mesh.userData, ph = S.t * 17 + e.ph; u.legs[0].rotation.x = Math.sin(ph) * 0.95; u.legs[1].rotation.x = Math.sin(ph + 0.5) * 0.95; u.legs[2].rotation.x = Math.sin(ph + 2.6) * 0.95; u.legs[3].rotation.x = Math.sin(ph + 3.1) * 0.95; u.body.position.y = Math.abs(Math.sin(ph)) * 0.07; u.body.rotation.x = Math.sin(ph) * 0.06; }
     } else if (e.type === 'cyclist') {
       if (!e.go && e.z > -34) { e.go = true; const tHit = Math.max(0.6, -e.z / v); e.vx = clamp(Math.abs(LANES[P.lane] - e.x) / tHit, 3.2, 10) * e.dir; tone(1700, 0.07, 'triangle', 0.05); setTimeout(() => tone(1700, 0.09, 'triangle', 0.05), 130); }
       if (e.go && e.stopX === undefined) { const kc = clamp((S.dist - 600) / 2400, 0, 1); e.stopX = S.dist > 600 && Math.random() < 0.2 + 0.6 * kc ? LANES[Math.random() < 0.6 ? P.lane : Math.floor(Math.random() * 3)] : null; }
@@ -1893,7 +1912,7 @@ $('mute').addEventListener('click', e => { S.muted = !S.muted; e.currentTarget.t
 document.addEventListener('visibilitychange', () => { if (document.hidden && S.mode === 'play') togglePause(); });
 
 // test hook: lets an automated check read state and jump ahead
-window.__hogtown = {S, P, inPuddle, add, slide, jump, blockerAt, roam, info: () => { const i = renderer.info.render; return {calls:i.calls, tris:i.triangles}; }, ents: () => ents, reskin: () => { buildings.forEach(skin); inters.forEach(setInter); }};
+window.__hogtown = {S, P, inPuddle, add, slide, jump, blockerAt, roam, models: () => Object.keys(MODELS), info: () => { const i = renderer.info.render; return {calls:i.calls, tris:i.triangles}; }, ents: () => ents, reskin: () => { buildings.forEach(skin); inters.forEach(setInter); }};
 
 resize(); for (const b of buildings) skin(b);
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { for (const k in signTex) delete signTex[k]; for (const k in storeTex) delete storeTex[k]; makeBoards(); buildings.forEach(skin); inters.forEach(setInter); });
