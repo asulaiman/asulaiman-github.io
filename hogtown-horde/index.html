@@ -789,7 +789,11 @@ const neonMat = new T.MeshBasicMaterial({color:0xffffff});
 const trimRound = roundify(trimMat.clone(), 0.05);
 const railMat = new T.MeshStandardMaterial({color:C(0x9fc4c8), transparent:true, opacity:0.3, roughness:0.08, metalness:0.3, envMapIntensity:1.6, depthWrite:false});
 const newKit = h => ({box:[], cyl:[], gd:[], l0:[], l1:[], neon:[], rail:[], single:[], h});
-const finish = B => ({front:B.front || 0, singles:B.single, h:B.h, signs:B.signs || [], shop:!!B.shop, glow:B.glow || 0, photos:B.photos || [], inst:[bake(B.neon, BOX, neonMat, false, 3.4), bake(B.box, BOX, trimRound), bake(B.rail, BOX, railMat), bake(B.cyl, CYL, trimMat), bake(B.gd, PLANE, winMat, true), bake(B.l0, PLANE, litMats[0], true), bake(B.l1, PLANE, litMats[1], true)].filter(Boolean)});
+function groundFront(B) { // how far the street-level part of a kit reaches out towards the kerb (most negative local x below 1.2 m)
+  let f = 0; for (const q of B.box.concat(B.cyl)) if (q[1] - q[4] / 2 < 1.2) f = Math.min(f, q[0] - q[3] / 2);
+  for (const q of B.single) { if (!q.geo.boundingBox) q.geo.computeBoundingBox(); const bb = q.geo.boundingBox, sx = q.s ? q.s[0] : 1, sy = q.s ? q.s[1] : 1; if (q.p[1] + bb.min.y * sy < 1.2) f = Math.min(f, q.p[0] + bb.min.x * sx); }
+  return f; }
+const finish = B => ({gfront:groundFront(B), front:B.front || 0, singles:B.single, h:B.h, signs:B.signs || [], shop:!!B.shop, glow:B.glow || 0, photos:B.photos || [], inst:[bake(B.neon, BOX, neonMat, false, 3.4), bake(B.box, BOX, trimRound), bake(B.rail, BOX, railMat), bake(B.cyl, CYL, trimMat), bake(B.gd, PLANE, winMat, true), bake(B.l0, PLANE, litMats[0], true), bake(B.l1, PLANE, litMats[1], true)].filter(Boolean)});
 function instKit(k) {
   const g = new T.Group();
   for (const q of k.singles) { const m = new T.Mesh(q.geo, q.mat); m.position.fromArray(q.p); if (q.s) m.scale.fromArray(q.s); g.add(m); }
@@ -1047,7 +1051,7 @@ function skin(b) {
   const wd = S.dist - b.g.position.z, d = dIndex(wd), r = hh(b.serial * 1.37 + b.side), kit = KITS[d][Math.floor(r * KITS[d].length)];
   const ch = Math.floor(wd / LOOP) * LOOP + CITY_HALL, shown = !(b.side < 0 && Math.abs(wd - ch) < 34), kx = 8.15 + r * 0.7;
   if (b.kit) b.g.remove(b.kit);
-  b.kit = instKit(kit); b.kit.scale.x = b.side; b.kit.position.x = b.side * kx; b.kit.visible = shown; b.g.add(b.kit);
+  b.kit = instKit(kit); b.kit.scale.x = b.side; b.kit.position.x = b.side * kx; b.reach = shown ? kx + kit.gfront : 99; b.kit.visible = shown; b.g.add(b.kit);
   let first = null;
   b.signs.forEach((sg, i) => { const q = kit.signs[i], list = STORES[d], cab = b.cabs[i]; sg.visible = shown && !!q && (q.carved || list.length > 0); cab.visible = sg.visible && !q.carved; if (!sg.visible) return;
     const st = q.carved ? ['Union Station', '', '', 'serif'] : list[Math.floor(hh(b.serial * 7.7 + i * 3.3 + b.side) * list.length)]; if (!q.carved) first = first || st;
@@ -1146,6 +1150,18 @@ for (let i = 0; i < 4; i++) {
 }
 const props = [];
 for (let i = 0; i < 14; i++) { const g = new T.Group(), side = i % 2 ? 1 : -1; g.position.set(side * 7.1, 0, 2 - i * 15.5); g.rotation.y = side > 0 ? Math.PI : 0; g.add(PROPS[i % PROPS.length].clone()); scene.add(g); props.push({g, serial:i}); }
+const clutter = []; // dumped bags, tyres and bins along the kerb, between the street furniture; filled once the scanned props arrive
+for (let i = 0; i < 28; i++) { const g = new T.Group(), side = (i >> 1) % 2 ? -1 : 1; g.position.set(side * 6.75, 0, 2 - 3.9 - i * 7.75 - (i % 2) * 1.2); g.rotation.y = side > 0 ? Math.PI : 0; scene.add(g); clutter.push({g, serial:i, clut:true}); }
+function fillClutter(q) { // local +x points at the road, -x at the shopfronts; the sidewalk is narrow by the colonnades, so keep within ±0.45 m
+  const PR = MODELS.street; while (q.g.children.length) q.g.remove(q.g.children[0]); if (!PR) return;
+  const r = k => hh(q.serial * 7.31 + k * 1.913), put = (n, x, y, z, ry, s = 1) => { const m = PR[n].clone(); m.position.set(x, y, z); m.rotation.y = ry; m.scale.setScalar(s); q.g.add(m); return m; }, kind = r(0);
+  if (kind < 0.42) { const n = 2 + Math.floor(r(1) * 4); for (let k = 0; k < n; k++) put('bag', (r(k + 2) - 0.5) * 0.5, 0, (r(k + 9) - 0.5) * 1.8, r(k + 5) * 6.28, 0.8 + r(k + 3) * 0.3); // bag pile
+    if (r(20) > 0.45) put(r(21) > 0.5 ? 'can_rust' : 'can', -0.1, 0, 1.3, r(22) * 6.28); }
+  else if (kind < 0.62) { const c = put('can_rust', 0.05, 0.3, 0, 0); c.rotation.set(0, r(1) * 6.28, Math.PI / 2, 'YXZ'); put('lid', 0.3, 0, 0.95, r(2) * 6.28); put('bag', -0.1, 0, -0.95, r(3) * 6.28, 0.85); } // knocked over
+  else if (kind < 0.76) { for (let k = 0; k < 2 + Math.floor(r(1) * 2); k++) { const t = put('tyre', 0, 0.085 + k * 0.17, 0.3, 0); t.rotation.set(Math.PI / 2, 0, r(k + 4) * 6.28, 'YXZ'); t.position.z = 0.3 + (r(k + 7) - 0.5) * 0.08; } } // stacked tyres
+  else if (kind < 0.9) { put('ubox', -0.25, 0, 0, Math.PI / 2); if (r(1) > 0.5) put('bag', 0.05, 0, 0.75, r(2) * 6.28, 0.85); } // utility box
+  else { put('can', 0, 0, 0, r(1) * 6.28); put(r(2) > 0.5 ? 'can_rust' : 'can', 0.05, 0, 0.75, r(3) * 6.28); }
+}
 const lanterns = [];
 for (let i = 0; i < 6; i++) {
   const g = new T.Group(); box(g, 15, 0.03, 0.03, bas(0x0a0c12), 0, 7.2, 0);
@@ -1314,7 +1330,7 @@ function build(type, o) {
       for (const dx of [-0.2, 0]) { cyl(g, 0.045, 0.1, rc, dx, 1.11, 0.18, 0.005); sph(g, 0.022, 0.022, 0.015, emit(0xc8f08a, 3), dx + 0.05, 1.0, 0.335); }
       for (let k = 0; k < 4; k++) sph(g, 0.07, 0.07, 0.08, k % 2 ? dk : rc, -0.1 + k * 0.03, 0.86 + k * 0.05, -0.34 - k * 0.1);
       break; }
-    case 'barrier': {
+    case 'barrier': { if (MODELS.street) { const m = MODELS.street.barrier.clone(); m.scale.set(1.3, 0.9, 1); g.add(m); break; }
       const geo = profile('jersey', [[-0.3, 0], [-0.3, 0.1], [-0.15, 0.32], [-0.09, 0.85], [0.09, 0.85], [0.15, 0.32], [0.3, 0.1], [0.3, 0], [-0.3, 0]], 2.0, 0.02); const m = new T.Mesh(geo, lam(0x9a9da4)); m.rotation.y = Math.PI / 2; g.add(m);
       const p = new T.Mesh(PLANE, hazardMat); p.scale.set(1.9, 0.24, 1); p.position.set(0, 0.6, 0.135); p.rotation.x = -0.1; g.add(p); break; }
     case 'pit': {
@@ -1450,6 +1466,10 @@ if (T.GLTFLoader && T.SkeletonUtils && !/[?&]classic\b/.test(location.search)) f
   const box = new T.Box3().setFromObject(gl.scene);
   MODELS[k] = {scene:gl.scene, clips:Object.fromEntries(gl.animations.map(a => [a.name, a])), size:box.getSize(new T.Vector3()), minY:box.min.y};
 }, undefined, err => console.warn('model ' + k + ' failed, using the built-in figure', err));
+if (T.GLTFLoader && !/[?&]classic\b/.test(location.search)) new T.GLTFLoader().load('models/street.json', gl => { // photoscanned street props (Poly Haven), cut down in Blender
+  const parts = {}; for (const c of gl.scene.children) { c.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; if (m.material.isMeshStandardMaterial) m.material.envMapIntensity = 0.6; } }); parts[c.name] = c; }
+  MODELS.street = parts; for (const q of clutter) fillClutter(q);
+}, undefined, err => console.warn('street props failed, kerbs stay clear', err));
 function rigged(g, k, height, len, face) {
   const M = MODELS[k], m = T.SkeletonUtils.clone(M.scene), sc = height ? height / M.size.y : len / Math.max(M.size.x, M.size.z);
   m.scale.setScalar(sc); m.position.y = -M.minY * sc; m.rotation.y = face; g.add(m);
@@ -1702,6 +1722,11 @@ function scroll(dz) {
   for (const it of inters) { it.g.position.z += dz; if (it.g.position.z > 14) { it.g.position.z -= 270; it.serial += 3; setInter(it); } }
   for (const v of vents) { v.g.position.z += dz; if (v.g.position.z > 14) v.g.position.z -= 208; v.g.visible = [0, 1, 2, 3, 6, 8, 9, 10].includes(dIndex(S.dist - v.g.position.z));
     if (v.g.visible) v.puffs.forEach((sm, k) => { const t = (S.t * 0.3 + k / 10 + v.ph) % 1, sc = 0.8 + t * 3.0; sm.position.set(Math.sin(t * 5 + k) * 0.3 - v.side * t * 0.9, 0.25 + t * 4.6, Math.sin(k * 2.1) * 1.2 + t * 0.7); sm.scale.set(sc, sc * 1.15, 1); sm.material.opacity = Math.sin(t * Math.PI) * 0.55 * (1 - t * 0.35); sm.material.rotation = k + t * 0.8; }); }
+  for (const q of clutter.concat(props)) { // keep kerbside things out of stoops and colonnade steps
+    const side = Math.sign(q.g.position.x), z = q.g.position.z; let reach = 99;
+    for (const b of buildings) if (b.side === side && Math.abs(b.g.position.z - z) < BW / 2 + 1.4 && b.reach !== undefined) reach = Math.min(reach, b.reach);
+    q.g.visible = reach > (q.clut ? 7.3 : 7.55); }
+  for (const q of clutter) { q.g.position.z += dz; if (q.g.position.z > 14) { q.g.position.z -= 28 * 7.75; q.serial += 28; fillClutter(q); } }
   for (const q of props) { q.g.position.z += dz; if (q.g.position.z > 14) { q.g.position.z -= 14 * 15.5; q.serial += 14; q.g.remove(q.g.children[0]); q.g.add(PROPS[Math.floor(hh(q.serial * 3.7) * PROPS.length)].clone()); } }
   for (const g of lanterns) { g.position.z += dz; if (g.position.z > 12) g.position.z -= 180; g.visible = dIndex(S.dist - g.position.z) === 4; }
   stepRain(dz);
@@ -1912,7 +1937,7 @@ $('mute').addEventListener('click', e => { S.muted = !S.muted; e.currentTarget.t
 document.addEventListener('visibilitychange', () => { if (document.hidden && S.mode === 'play') togglePause(); });
 
 // test hook: lets an automated check read state and jump ahead
-window.__hogtown = {S, P, inPuddle, add, slide, jump, blockerAt, roam, models: () => Object.keys(MODELS), info: () => { const i = renderer.info.render; return {calls:i.calls, tris:i.triangles}; }, ents: () => ents, reskin: () => { buildings.forEach(skin); inters.forEach(setInter); }};
+window.__hogtown = {S, P, inPuddle, add, slide, jump, blockerAt, roam, models: () => Object.keys(MODELS), kerb: () => ({clutter:clutter.filter(q => q.g.visible).length, props:props.filter(q => q.g.visible).length, reach:buildings.map(b => +(b.reach || 0).toFixed(2))}), info: () => { const i = renderer.info.render; return {calls:i.calls, tris:i.triangles}; }, ents: () => ents, reskin: () => { buildings.forEach(skin); inters.forEach(setInter); }};
 
 resize(); for (const b of buildings) skin(b);
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { for (const k in signTex) delete signTex[k]; for (const k in storeTex) delete storeTex[k]; makeBoards(); buildings.forEach(skin); inters.forEach(setInter); });
