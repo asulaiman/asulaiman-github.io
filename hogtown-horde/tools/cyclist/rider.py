@@ -1,7 +1,8 @@
-# Hogtown Horde cyclist rider: a Microsoft Rocketbox avatar (MIT) posed onto bike.py's bike. Rocketbox has no cycling clips, so the
+# Hogtown Horde cyclist rider: a Microsoft Rocketbox avatar (MIT) posed onto a bike. Rocketbox has no cycling clips, so the
 # pose is solved here, frame by frame: hips on the saddle, two-bone IK for the legs to the pedals (with ankling) and for the arms to the
 # grips, torso lean fitted to the reach, fingers curled round the grips, head up.
-#   blender -b -P rider.py -- avatar.fbx texdir out.glb courier|commuter
+#   blender -b -P rider.py -- avatar.fbx texdir out.glb courier|commuter [bike_geom.json]
+# Without bike_geom.json it fits bike.py's hybrid; with it, the bike sfbike.py wrote it for (the game's bike).
 # texdir holds body.jpg, head.jpg, opacity.png, body_nor.jpg, head_nor.jpg (prep_tex.py makes them from the Rocketbox TGAs).
 # Clips: Ride (one crank turn, 24 frames, crank angle = 2 pi t / duration, right crank up at 0), Stop (stopped at a crossing: right foot on
 # the pedal at STOP_PHASE, left toe on the road, bike and rider leaned left by the 'stopLean' angle the game applies to both).
@@ -13,6 +14,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bike as BK
 
 argv = sys.argv[sys.argv.index('--') + 1:]; FBX, TEX, OUT, KIND = argv[:4]
+if len(argv) > 4:                                                                          # another bike: its contact points from sfbike.py
+    G = json.load(open(argv[4]))
+    for k in ('BB', 'U_ST', 'ST_TOP'): setattr(BK, k, V(G[k]))
+    for k in ('SADDLE_UP', 'SIT_DY', 'CRANK', 'PEDAL_X', 'ARM_REACH'): setattr(BK, k, G[k])
+    BK.GRIP = [V(g) for g in G['GRIP']]; BK.GRIP_AXIS = [V(g) for g in G['GRIP_AXIS']]
 STOP_PHASE = math.radians(60)
 bpy.ops.wm.read_factory_settings(use_empty=True); bpy.context.scene.render.fps = 24
 bpy.ops.import_scene.fbx(filepath=FBX, ignore_leaf_bones=False)
@@ -71,7 +77,7 @@ def ankling(phi, s):
 
 # saddle: sit point over the seatpost clamp; the hip joints sit above and a touch ahead of it
 HIP_UP, HIP_FWD = 0.105, -0.005
-def saddle_top(seat): t = BK.ST_TOP + seat * BK.U_ST; return V((0, t.y - 0.025, t.z + BK.SADDLE_UP))
+def saddle_top(seat): t = BK.ST_TOP + seat * BK.U_ST; return V((0, t.y + getattr(BK, 'SIT_DY', -0.025), t.z + BK.SADDLE_UP))
 def hip_centre(seat): return saddle_top(seat) + V((0, HIP_FWD, HIP_UP))
 def reach(seat):
     h = hip_centre(seat); return max((ankle_for(ball(p, s), s, ankling(p, s)) - (h + V((S[s] * HIPX, 0, 0)))).length
@@ -80,7 +86,13 @@ SEAT = min((x / 1000 for x in range(60, 320)), key=lambda x: abs(reach(x) - 0.95
 print('SEAT', round(SEAT, 3), 'reach', round(reach(SEAT) / (L1 + L2), 3))
 
 def hand_frame(s, lean_extra=0.0):
-    d = V((S[s] * 0.22, 0.82, -0.5)).normalized(); u = V((S[s] * 0.12, 0.3, 1.0)); u = (u - u.dot(d) * d).normalized(); return d, u
+    d = V((S[s] * 0.22, 0.82, -0.5)).normalized(); u = V((S[s] * 0.12, 0.3, 1.0))
+    ga = getattr(BK, 'GRIP_AXIS', None)                                                    # swept-back grips: the hand turns part way with the grip,
+    if ga:                                                                                 # which then lies diagonally across the palm
+        g = ga[0 if s == 'L' else 1]; ang = math.atan2(g.y, g.x) - math.atan2(0, S[s]); ang = (ang + math.pi) % (2 * math.pi) - math.pi
+        R = Matrix.Rotation(GRIP_TURN * ang, 3, 'Z'); d = R @ d; u = R @ u
+    u = (u - u.dot(d) * d).normalized(); return d, u
+GRIP_TURN = float(os.environ.get('GRIP_TURN', 0.5))
 def wrist_target(s):
     d, u = hand_frame(s); return BK.GRIP[0 if s == 'L' else 1] + 0.021 * u - 0.55 * LH * d
 
@@ -95,7 +107,7 @@ def torso(hip, lean, roll=0.0, yaw=0.0):
 def fit_lean(hip):
     best = None
     for deg in range(10, 75):
-        torso(hip, math.radians(deg)); e = sum(abs((wrist_target(s) - hd(f'Bip01 {s} UpperArm')).length - 0.93 * (LU + LA)) for s in 'LR')
+        torso(hip, math.radians(deg)); e = sum(abs((wrist_target(s) - hd(f'Bip01 {s} UpperArm')).length - getattr(BK, 'ARM_REACH', 0.93) * (LU + LA)) for s in 'LR')
         if best is None or e < best[0]: best = (e, math.radians(deg))
     return best[1]
 

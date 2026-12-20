@@ -16,8 +16,8 @@ for o in sc.objects:
 sc.frame_set(FRAME)
 import os, math
 rig = next((o for o in sc.objects if o.type == 'ARMATURE' and 'seat' in o.keys()), None); clip = os.environ.get('CLIP', 'Ride')
-U = Vector((0, -math.cos(math.radians(73)), math.sin(math.radians(73))))
-if rig and 'Seat' in sc.objects: sc.objects['Seat'].location += (rig['seat'] - 0.16) * U
+bk = sc.objects.get('Bike'); U = Vector(bk['u']) if bk and 'u' in bk.keys() else Vector((0, -math.cos(math.radians(73)), math.sin(math.radians(73))))
+if rig and 'Seat' in sc.objects: sc.objects['Seat'].location += (rig['seat'] - (bk['seat0'] if bk and 'seat0' in bk.keys() else 0.16)) * U   # bike.py's was built at 0.16
 ph = 2 * math.pi * FRAME / 24 if clip == 'Ride' else (rig['stopPhase'] if rig else 0)
 for o in sc.objects:
     if o.name == 'Crank': o.rotation_mode = 'XYZ'; o.rotation_euler.x = -ph

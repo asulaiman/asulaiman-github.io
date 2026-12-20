@@ -1587,6 +1587,7 @@ const plates = [0, 1, 2, 3].map(i => new T.MeshBasicMaterial({color:new T.Color(
 const POL_BAR_R = C(0xff3030), POL_BAR_B = C(0x3050ff); // tint the lightbar atlas so only the red, then only the blue, lenses light
 const circleGeo = new T.CircleGeometry(1, 20), polA = new T.MeshBasicMaterial({color:0xff2020}), polB = new T.MeshBasicMaterial({color:0x2040ff}), POL_R = C(0xff2020, 7), POL_B = C(0x2850ff, 7), POL_OFF = C(0x100808);
 function buildCar(g, o) {
+  if (o.wreck && MODELS.wrecks && MODELS.wrecks[o.wreck]) return buildWreck(g, o);
   const kind = o.kind === 'taxi' ? 'sedan' : o.kind === 'police' ? 'suv' : CAR_SPECS[o.kind] ? o.kind : 'sedan';
   if (MODELS.cars && MODELS.cars[kind]) return buildCarModel(g, o, kind);
   const geo = carGeo(kind), sp = geo.sp, b = sp.b, st = sp.st, n = st.length;
@@ -1711,11 +1712,14 @@ if (T.GLTFLoader && !/[?&]classic\b/.test(location.search)) new T.GLTFLoader().l
   const s = gl.scene.getObjectByName('CN_Shaft'); if (s && s.userData.lift) cnTower.userData.liftPath = {p:JSON.parse(s.userData.lift), a:s.userData.liftA};
   MODELS.cntower = gl.scene;
 }, undefined, err => console.warn('CN Tower model failed, keeping the built-in one', err));
-// cyclists: a hybrid bike and two Rocketbox riders (a courier and a commuter) posed onto it in Blender; ?classic keeps the hand-built one
-const CYC_SEAT0 = 0.16, CYC_U = new T.Vector3(0, Math.sin(73 * Math.PI / 180), Math.cos(73 * Math.PI / 180)), CYC_GEAR = 0.348 * 2.8; // road per radian of crank
-if (T.GLTFLoader && T.SkeletonUtils && !/[?&]classic\b/.test(location.search)) {
-  new T.GLTFLoader().load('models/bike.json', gl => { gl.scene.traverse(q => { if (!q.isMesh) return; const n = q.material.name; q.castShadow = !/Lamp/.test(n); q.material.side = T.DoubleSide;
+// cyclists: tidominer's "Old Bicycle" (Sketchfab, CC BY 4.0; rigged by tools/cyclist/sfbike.py) and two Rocketbox riders (a courier and a commuter)
+// posed onto it in Blender; ?classic keeps the hand-built one. The bike's extras give the seat tube, the seat height it was built at, wheel size and gearing
+let CYC_SEAT0 = 0.16, CYC_U = new T.Vector3(0, Math.sin(73 * Math.PI / 180), Math.cos(73 * Math.PI / 180)), CYC_GEAR = 0.348 * 2.8, CYC_WR = 0.348; // gear: road per radian of crank
+if (T.GLTFLoader && T.SkeletonUtils && window.MeshoptDecoder && !/[?&]classic\b/.test(location.search)) {
+  new T.GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('models/bike.json', gl => { gl.scene.traverse(q => { if (!q.isMesh) return; const n = q.material.name; q.castShadow = !/Lamp/.test(n); q.material.side = T.DoubleSide;
       if (n === 'LampW') q.material = emit(0xfff4e0, 5); if (n === 'LampR') q.material = emit(0xff2010, 4); if (n === 'Alloy') q.material.envMapIntensity = 1.3; });
+    const u = (gl.scene.getObjectByName('Bike') || {}).userData || {};
+    if (u.seat0 !== undefined && u.u) { CYC_SEAT0 = u.seat0; CYC_U = new T.Vector3(u.u[0], u.u[2], -u.u[1]); CYC_GEAR = u.gear; CYC_WR = u.wheelR; }
     MODELS.bike = gl.scene; }, undefined, e => console.warn('bike model failed, keeping the built-in cyclist', e));
   for (const k of ['courier', 'commuter']) new T.GLTFLoader().load('models/cyclist_' + k + '.json', gl => {
     gl.scene.traverse(q => { if (q.isMesh) { q.frustumCulled = false; q.castShadow = true; if (q.material.isMeshStandardMaterial && !/Helmet|Bag/.test(q.material.name)) { q.material.metalness = 0; q.material.roughness = 0.8; } } });
@@ -1735,6 +1739,14 @@ if (T.GLTFLoader && window.MeshoptDecoder && !/[?&]classic\b/.test(location.sear
       ge.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); q.userData.plate = true; } });
   MODELS.cars = {}; for (const k of ['sedan', 'suv', 'ev', 'compact', 'police', 'taxi']) { const c = gl.scene.getObjectByName('Car_' + k); if (c) MODELS.cars[k] = c; }
 }, undefined, e => console.warn('car models failed, keeping the built-in ones', e));
+// wrecks: six abandoned, crashed and burned-out cars from four CC BY 4.0 Sketchfab packs (rashad-brahimli, kryik1023), prepared by tools/cars/wrecks.py.
+// Parked cars become wrecks only once these load, so ?classic and a failed load keep today's mix
+const WRECKS = ['rust', 'smash', 'cop', 'flip', 'wagon', 'shell'];
+if (T.GLTFLoader && window.MeshoptDecoder && !/[?&]classic\b/.test(location.search)) new T.GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('models/wrecks.json', gl => {
+  gl.scene.traverse(q => { if (!q.isMesh) return; q.castShadow = true; q.receiveShadow = true; q.material.envMapIntensity = 0.45; });
+  const w = {}; for (const k of WRECKS) { const o = gl.scene.getObjectByName('Wreck_' + k); if (o) w[k] = o; } if (Object.keys(w).length) MODELS.wrecks = w;
+}, undefined, e => console.warn('wreck models failed, parked cars stay intact', e));
+function buildWreck(g, o) { const src = MODELS.wrecks[o.wreck], m = src.clone(); m.rotation.y = Math.PI; g.add(m); } // nose on Blender +Y, like the cars
 function buildCarModel(g, o, kind) {
   const src = MODELS.cars[o.kind] || MODELS.cars[kind], car = src.clone(), ud = src.userData, [roofY, roofZ] = ud.roof, w = ud.halfW, own = ud.own || [], wheels = [];
   car.rotation.y = Math.PI; g.add(car); // the model's nose is Blender +Y, which lands on -z
@@ -1760,7 +1772,7 @@ function buildCyclistModel(g, o) {
 }
 function cycPose(c, speed, dt) { // wheels roll with the road, the crank turns through the gear, the Ride clip follows the crank; stopped, it blends to a foot down and a lean
   const d = speed * dt; c.phi = (c.phi + d / CYC_GEAR) % (2 * Math.PI); c.w = clamp(c.w + (speed > 0.3 ? -1 : 1) * dt * 3.5, 0, 1);
-  if (c.wf) c.wf.rotation.x -= d / 0.348; if (c.wr) c.wr.rotation.x -= d / 0.348;
+  if (c.wf) c.wf.rotation.x -= d / CYC_WR; if (c.wr) c.wr.rotation.x -= d / CYC_WR;
   const w = c.w * c.w * (3 - 2 * c.w); let dp = c.stopPhase - c.phi; dp -= Math.round(dp / (2 * Math.PI)) * 2 * Math.PI; const ph = c.phi + dp * w;
   if (c.crank) c.crank.rotation.x = -ph; if (c.pl) c.pl.rotation.x = ph; if (c.pr) c.pr.rotation.x = ph;
   if (c.ride) { c.ride.time = c.phi / (2 * Math.PI) * c.ride.getClip().duration; c.ride.setEffectiveWeight(1 - w); } if (c.stop) c.stop.setEffectiveWeight(w);
@@ -1922,7 +1934,9 @@ function spawnRow() {
   let r = Math.random() * tot, p = opts[0][0]; for (const o of opts) { if ((r -= o[1]) <= 0) { p = o[0]; break; } }
   if (here.noTram && (p === 'tram' || p === 'combo')) p = 'cars';
   const order = [0, 1, 2].sort(() => Math.random() - 0.5), [a, b, c] = order, tok = Math.random() < 0.6;
-  const car = (l, zz) => { const k = Math.random(), kind = k < 0.34 ? 'suv' : k < 0.56 ? 'sedan' : k < 0.7 ? 'ev' : k < 0.8 ? 'compact' : k < 0.91 ? 'taxi' : 'police'; const e = add('car', l, zz, {kind, col: kind === 'taxi' ? 0xe8761c : kind === 'police' ? 0x45494f : pick(CAR_COLS), skew: rnd(-0.12, 0.12), ...driveOpts()}); if (kind === 'suv' || kind === 'police' || kind === 'ev') e.y1 = 1.4; if (kind === 'compact') e.len = 3.6; return e; };
+  const car = (l, zz) => { const dr = driveOpts(); if (!dr.drive && MODELS.wrecks && Math.random() < 0.3 + 0.25 * d) return wreck(l, zz); const k = Math.random(), kind = k < 0.34 ? 'suv' : k < 0.56 ? 'sedan' : k < 0.7 ? 'ev' : k < 0.8 ? 'compact' : k < 0.91 ? 'taxi' : 'police'; const e = add('car', l, zz, {kind, col: kind === 'taxi' ? 0xe8761c : kind === 'police' ? 0x45494f : pick(CAR_COLS), skew: rnd(-0.12, 0.12), ...dr}); if (kind === 'suv' || kind === 'police' || kind === 'ev') e.y1 = 1.4; if (kind === 'compact') e.len = 3.6; return e; };
+  const wreck = (l, zz) => { const ks = Object.keys(MODELS.wrecks), k = ks[Math.floor(Math.random() * ks.length)], ud = MODELS.wrecks[k].userData, e = add('car', l, zz, {wreck:k, kind:'wreck', skew:rnd(-0.18, 0.18), hint:'Wreck! Jump or dodge'});
+    e.hw = 0.95; e.len = Math.max(3.6, (ud.len || 4.5) - 0.35); e.y1 = Math.min(1.4, (ud.top || 1.3) - 0.05); return e; };
   function driveOpts() { const k2 = clamp((S.dist - 900) / 2400, 0, 1); return Math.random() < k2 * 0.75 ? {drive:true, vs:rnd(4, 7 + 6 * k2), skew:0, hint:'Oncoming car! Dodge'} : {}; }
   let len = 2;
   switch (p) {

@@ -50,3 +50,36 @@ In the game (`models/cars.json` loader and `buildCarModel` in `index.html`):
 `cars.py` and `render.py` are the earlier from-scratch Blender cars: a lofted body with ray-projected trim. They are kept for reference
 and are not loaded by the game. `cars.py` builds four kinds into a glb with no third-party content, if a licence-free fallback is ever
 wanted.
+
+## Wrecks
+
+`models/wrecks.json` holds six abandoned and burned-out cars from four CC BY 4.0 Sketchfab packs (authors and links in `img/CREDITS.md`):
+
+| Kind | Source | Triangles | Length (m) |
+|---|---|---|---|
+| `rust` | Rashad Ibrahimli, "Abandoned Generic Sedan 1": rusted sedan, hood up, front doors ajar | 9,591 | 4.55 |
+| `smash` | Rashad Ibrahimli, "Crashed Abandoned Car": crushed SUV | 8,330 | 4.45 |
+| `cop` | Renafox, "Free Burned Police Cars": the upright car | 11,229 | 5.10 |
+| `flip` | Renafox, "Free Burned Police Cars": the car on its roof | 10,349 | 5.10 |
+| `wagon` | Renafox, "Burned-out Cars": the estate | 1,957 | 4.70 |
+| `shell` | Renafox, "Burned-out Cars": the saloon | 1,494 | 4.60 |
+
+```
+blender -b -P wrecks.py -- wrecks.glb dir=<folder holding sedan1.glb crashed.glb police.glb burned.glb>
+gltfpack -i wrecks.glb -o packed/wrecks.glb -kn -km -ke -vp 14 -vn 8 -vt 12 -cc
+python3 ../rocketbox/glb2json.py ../../models packed/wrecks.glb
+```
+
+What `wrecks.py` does:
+- **Split:** the two-car packs become one wreck each.
+- **Orientation and size:** puts each car's long axis on Blender +Y, nose forward, like `cars.json`, and scales it to a real car's length.
+- **Clean-up:** swings the rusty sedan's rear doors shut (fitted about the hinge pivots the model carries) and joins everything into `Wreck_<kind>`.
+- **Textures:** reduces them to 512 px base colour and 256 px normal and metal/rough maps, all JPEG. The sources are PNG, so the exporter is told JPEG outright.
+- **Extras:** `halfW`, `len` and `top`, in metres.
+
+The pack is 0.83 MB as a glb and 1.1 MB as JSON.
+
+In the game:
+- **Spawning:** a parked car becomes a wreck 30% of the time at the start, rising to 55% by 1.5 km. Driving cars are never wrecks.
+- **Hit box:** half-width 0.95 m, length `len` − 0.35, height `top` capped at 1.4 m, so every wreck can be jumped like an SUV. The hint is "Wreck! Jump or dodge".
+- **Fallback:** `?classic`, or a failed load, leaves every parked car intact.
