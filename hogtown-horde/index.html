@@ -1488,6 +1488,7 @@ if (T.GLTFLoader && T.SkeletonUtils && !/[?&]classic\b/.test(location.search)) f
     gl.scene.traverse(o => { if (o.isBone && /Toe0|Foot/.test(o.name)) minY = Math.min(minY, o.getWorldPosition(v).y - 0.035); }); mx.stopAllAction(); mx.uncacheRoot(gl.scene);
     if (!isFinite(minY)) minY = box.min.y; }
   MODELS[k] = {scene:gl.scene, clips:Object.fromEntries(gl.animations.map(a => [a.name, a])), size:box.getSize(new T.Vector3()), minY};
+  if (k.startsWith('rb_') && RB.every(q => MODELS[q])) rigHorde();
 }, undefined, err => console.warn('model ' + k + ' failed, using the built-in figure', err));
 if (T.GLTFLoader && !/[?&]classic\b/.test(location.search)) new T.GLTFLoader().load('models/trees.json', gl => { const ez = {};
   gl.scene.traverse(o => { if (!o.isMesh) return; const [nm, part] = o.name.split('_'); o.updateWorldMatrix(true, false); const g = o.geometry.clone().applyMatrix4(o.matrixWorld); (ez[nm] = ez[nm] || {})[part === 'wood' ? 'wood' : 'leaves'] = g;
@@ -1509,6 +1510,53 @@ function rigged(g, k, height, len, face) {
 function play(g, name, once) { const u = g.userData, a = u.act[name]; if (!a || u.cur === name) return a;
   if (once) { a.setLoop(T.LoopOnce, 1); a.clampWhenFinished = true; }
   a.reset().play(); if (u.cur) u.act[u.cur].crossFadeTo(a, once ? 0.12 : 0.3, false); u.cur = name; a.time = once ? 0 : Math.random() * a.getClip().duration; return a; }
+// the runner: Rocketbox Male_Adult_17 with Mesh2Motion clips. Legs and upper body are separate layers so the slapshot can play over any stride
+const UPPER = /Spine|Neck|Head|Clavicle|UpperArm|Forearm|Hand|Finger|Eye|Mouth|Lip|Jaw|Brow|Cheek|Nose|Caninus|Masseter|Tongue/;
+let RUN = null;
+if (T.GLTFLoader && !/[?&]classic\b/.test(location.search)) new T.GLTFLoader().load('models/runner.json', gl => {
+  const m = gl.scene; m.traverse(o => { if (o.isMesh) { o.frustumCulled = false; o.castShadow = true; if (o.material.isMeshStandardMaterial) { o.material.metalness = 0; o.material.roughness = 0.8; } } });
+  const clips = Object.fromEntries(gl.animations.map(a => [a.name, a])), mix = new T.AnimationMixer(m), act = {};
+  const half = (c, up) => new T.AnimationClip(c.name + (up ? 'U' : 'L'), c.duration, c.tracks.filter(t => UPPER.test(t.name.split('.')[0]) === up));
+  for (const n of ['Run', 'Air', 'Roll', 'Slide', 'Death', 'Shot']) if (clips[n]) for (const up of [false, true]) { const a = mix.clipAction(half(clips[n], up)); a.play(); a.setEffectiveWeight(0); act[n + (up ? 'U' : 'L')] = a; }
+  if (!act.RunL || !act.ShotU) return;
+  for (const n of ['Air', 'Roll', 'Death']) for (const h of 'LU') { act[n + h].setLoop(T.LoopOnce, 1); act[n + h].clampWhenFinished = true; }
+  act.ShotU.timeScale = 0; act.ShotL.enabled = false;
+  // height and ground from the bones in the first sprint frame (r128 bounds skinned meshes by their bind pose)
+  act.RunL.setEffectiveWeight(1); act.RunU.setEffectiveWeight(1); mix.update(0); m.updateMatrixWorld(true);
+  const bones = {}; m.traverse(o => { if (o.isBone) bones[o.name] = o; }); const v = new T.Vector3(); let lo = Infinity;
+  for (const k in bones) if (/Toe0|Foot/.test(k)) lo = Math.min(lo, bones[k].getWorldPosition(v).y - 0.03);
+  const head = bones.Bip01_Head ? bones.Bip01_Head.getWorldPosition(new T.Vector3()).y + 0.12 : 1.8, sc = 1.8 / (head - lo);
+  m.scale.setScalar(sc); m.position.y = -lo * sc; m.rotation.y = Math.PI; player.add(m); player.userData.body.visible = false;
+  // the hockey stick moves from the hand-built arm to the right hand, aimed straight down at the puck at the moment of impact
+  const st = player.userData.stick, hand = bones.Bip01_R_Hand;
+  if (st && hand) { for (const k in act) act[k].setEffectiveWeight(0); act.ShotU.setEffectiveWeight(1); act.ShotL.enabled = true; act.ShotL.setEffectiveWeight(1); act.ShotU.time = act.ShotL.time = 1.417;
+    act.ShotL.timeScale = 0; mix.update(0); player.updateMatrixWorld(true);
+    const grip = (dir, bl) => { const up = dir.clone().normalize().negate(), zz = bl.clone().addScaledVector(up, -bl.dot(up)).normalize().negate(), xx = new T.Vector3().crossVectors(up, zz);
+      const want = new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(xx, up, zz)); return hand.getWorldQuaternion(new T.Quaternion()).invert().multiply(want); };
+    const hit = grip(new T.Vector3(0.12, -0.66, -0.74), new T.Vector3(0, 0, -1)), hs = hand.getWorldScale(new T.Vector3());
+    act.ShotU.setEffectiveWeight(0); act.ShotL.enabled = false; act.RunL.setEffectiveWeight(1); act.RunU.setEffectiveWeight(1); act.RunL.time = act.RunU.time = 0; mix.update(0); player.updateMatrixWorld(true);
+    const carry = grip(new T.Vector3(-0.35, -0.75, -0.55), new T.Vector3(-1, 0, 0)); act.RunL.setEffectiveWeight(0); act.RunU.setEffectiveWeight(0);
+    st.parent.remove(st); hand.add(st); st.position.set(0.06 / hs.x, 0.02 / hs.y, 0); st.rotation.set(0, 0, 0); st.quaternion.copy(carry); st.scale.setScalar(1 / hs.x); RUN = {grip:{st, carry, hit}}; }
+  RUN = Object.assign(RUN || {}, {m, mix, act, w:{}, base:'Run', shot:0});
+}, undefined, err => console.warn('runner model failed, using the built-in figure', err));
+function shotClipTime(s) { // slapshot progress (0-1, puck leaves at 0.47) to time in the golf-drive clip: backswing, strike at 1.417 s, follow-through
+  if (s < 0.4) return 0.35 + s / 0.4 * 0.65; if (s < 0.47) return 1.0 + (s - 0.4) / 0.07 * 0.417; return 1.417 + Math.min(1, (s - 0.47) / 0.38) * 0.333; }
+function driveRunner(dt) {
+  const R = RUN, A = R.act, base = S.mode === 'dying' ? 'Death' : P.slide > 0 ? 'Slide' : !P.ground ? (P.jumps >= 2 && A.RollL ? 'Roll' : 'Air') : 'Run';
+  if (base !== R.base) { if (A[base + 'L'] && (base === 'Air' || base === 'Roll' || base === 'Death')) { A[base + 'L'].reset().play(); A[base + 'U'].reset().play(); if (base === 'Roll') A.RollL.timeScale = A.RollU.timeScale = 1.9; } R.base = base; }
+  const s = P.shotT > 0 ? 1 - P.shotT / SHOT_T : -1, sw = s < 0 ? 0 : s < 0.08 ? s / 0.08 : s > 0.85 ? (1 - s) / 0.15 : 1; R.shot += (sw - R.shot) * Math.min(1, dt * 18);
+  if (s >= 0) A.ShotU.time = shotClipTime(s);
+  const k = Math.min(1, dt * (base === 'Roll' || base === 'Death' ? 14 : 9)), W = R.w;
+  for (const n of ['Run', 'Air', 'Roll', 'Slide', 'Death']) if (A[n + 'L']) W[n] = (W[n] || 0) + ((n === base ? 1 : 0) - (W[n] || 0)) * k;
+  let tot = 0; for (const n in W) tot += W[n]; tot = tot || 1;
+  for (const n in W) { A[n + 'L'].setEffectiveWeight(W[n] / tot); A[n + 'U'].setEffectiveWeight(W[n] / tot * (1 - R.shot)); }
+  A.ShotU.setEffectiveWeight(R.shot);
+  if (R.grip) R.grip.st.quaternion.copy(R.grip.carry).slerp(R.grip.hit, R.shot);
+  const rs = 0.85 + clamp((S.speed - 11) / 9, 0, 1) * 0.4; A.RunL.timeScale = A.RunU.timeScale = rs;
+  R.mix.update(dt);
+}
+function rigHorde() { const zv = RB.filter(k => MODELS[k]); if (!zv.length) return;
+  for (const [k, z] of horde.entries()) if (!z.userData.mix) { const zk = zv[k % zv.length]; rigged(z, zk, (RBH[zk] || 1.8) * (0.95 + hh(k * 5.3) * 0.08), 0, Math.PI); z.userData.body.visible = false; play(z, z.userData.act.Run_Arms ? 'Run_Arms' : 'Run'); } }
 function buildCoyote(g) { // lean, long-legged, bushy tail, eyes that catch the light
   const fur = lam(0xc4a272), dk = lam(0x5a4632), lt = lam(0xf0e6cc), body = new T.Group(); g.add(body);
   const bg = geoCache.coyote || (geoCache.coyote = loft('coyRaw', [[-0.46, 0.06, 0.07], [-0.32, 0.105, 0.125], [0, 0.115, 0.135], [0.26, 0.125, 0.155], [0.42, 0.1, 0.125], [0.5, 0.055, 0.07]], 12).clone().rotateX(-Math.PI / 2));
@@ -1878,13 +1926,14 @@ function render() {
 
   const playing = S.mode !== 'title';
   player.position.set(P.x, P.y, 0);
-  player.visible = !(P.inv > 0 && Math.floor(S.t * 18) % 2) && !(S.mode === 'dying' && S.dying > 0.7);
-  pose(player, P.phase, {slide:P.slide > 0, air:!P.ground, shot:P.shotT > 0 ? 1 - P.shotT / SHOT_T : -1});
+  const now = performance.now(), rdt = S.mode === 'paused' ? 0 : Math.min(0.05, (now - (render.last || now)) / 1000); render.last = now;
+  player.visible = !(P.inv > 0 && Math.floor(S.t * 18) % 2) && !(S.mode === 'dying' && S.dying > (RUN ? 9 : 0.7));
+  if (RUN) driveRunner(rdt); else pose(player, P.phase, {slide:P.slide > 0, air:!P.ground, shot:P.shotT > 0 ? 1 - P.shotT / SHOT_T : -1});
   blob.position.x = P.x; blob.scale.setScalar(clamp(1 - P.y * 0.25, 0.4, 1));
 
   let hz = lerp(1.5, 13.5, S.gap / 100);
   if (S.mode === 'dying') hz = lerp(hz, -0.4, clamp(S.dying / 0.7, 0, 1));
-  for (let k = 0; k < horde.length; k++) { const z = horde[k]; z.visible = playing; z.position.set(clamp(P.x * 0.5 + z.userData.ox, -4.4, 4.4), 0, hz + z.userData.oz); pose(z, S.t * 11 + k * 1.7); }
+  for (let k = 0; k < horde.length; k++) { const z = horde[k]; z.visible = playing; z.position.set(clamp(P.x * 0.5 + z.userData.ox, -4.4, 4.4), 0, hz + z.userData.oz); if (z.userData.mix) z.userData.mix.update(rdt * (S.speed / 11)); else pose(z, S.t * 11 + k * 1.7); }
 
   camX.v = lerp(camX.v, P.x * (camera.aspect < 1 ? 0.8 : 0.55), 0.12);
   const sh = S.shake > 0 ? S.shake * 0.6 : 0;
@@ -1968,7 +2017,7 @@ $('mute').addEventListener('click', e => { S.muted = !S.muted; e.currentTarget.t
 document.addEventListener('visibilitychange', () => { if (document.hidden && S.mode === 'play') togglePause(); });
 
 // test hook: lets an automated check read state and jump ahead
-window.__hogtown = {S, P, inPuddle, add, slide, jump, blockerAt, roam, models: () => Object.keys(MODELS).concat(EZT ? ["trees"] : []), kerb: () => ({clutter:clutter.filter(q => q.g.visible).length, props:props.filter(q => q.g.visible).length, reach:buildings.map(b => +(b.reach || 0).toFixed(2))}), info: () => { const i = renderer.info.render; return {calls:i.calls, tris:i.triangles}; }, treeProps: () => props.filter(q => { let f = false; q.g.traverse(o => { if (o.material === leafMat) f = true; }); return f; }).map(q => [q.g.position.x, q.g.position.z, q.g.visible]), ents: () => ents, reskin: () => { buildings.forEach(skin); inters.forEach(setInter); }};
+window.__hogtown = {S, P, inPuddle, add, slide, jump, blockerAt, roam, shoot, runner: () => !!RUN, rig: () => RUN, horde, models: () => Object.keys(MODELS).concat(EZT ? ["trees"] : []).concat(RUN ? ["runner"] : []), kerb: () => ({clutter:clutter.filter(q => q.g.visible).length, props:props.filter(q => q.g.visible).length, reach:buildings.map(b => +(b.reach || 0).toFixed(2))}), info: () => { const i = renderer.info.render; return {calls:i.calls, tris:i.triangles}; }, treeProps: () => props.filter(q => { let f = false; q.g.traverse(o => { if (o.material === leafMat) f = true; }); return f; }).map(q => [q.g.position.x, q.g.position.z, q.g.visible]), ents: () => ents, reskin: () => { buildings.forEach(skin); inters.forEach(setInter); }};
 
 resize(); for (const b of buildings) skin(b);
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { for (const k in signTex) delete signTex[k]; for (const k in storeTex) delete storeTex[k]; makeBoards(); buildings.forEach(skin); inters.forEach(setInter); });
