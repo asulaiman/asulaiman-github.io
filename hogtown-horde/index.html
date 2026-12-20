@@ -189,6 +189,7 @@ button:focus-visible{outline:3px solid var(--sodium);outline-offset:2px}
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/libs/meshopt_decoder.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/SkeletonUtils.js"></script>
 <script>
 (() => {
@@ -1583,6 +1584,7 @@ const policeDecal = new T.MeshBasicMaterial({transparent:true, color:new T.Color
   g.fillStyle = '#f4f6fa'; g.font = '800 46px ' + DISP; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('POLICE', 256, 26); })});
 const plates = [0, 1, 2, 3].map(i => new T.MeshBasicMaterial({color:new T.Color(0.8, 0.8, 0.8), map:canvasTex(256, 96, (g) => { g.fillStyle = '#f4f4f0'; g.fillRect(0, 0, 256, 96); g.strokeStyle = '#1c3f8c'; g.lineWidth = 5; g.strokeRect(4, 4, 248, 88); g.fillStyle = '#1c3f8c'; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.font = '600 15px ' + DISP; g.fillText('O N T A R I O', 128, 15); g.font = '800 52px ' + DISP; g.fillText(['BXTR 482', 'CKLM 907', 'AZPH 316', 'BWND 650'][i], 128, 50); g.font = '600 12px ' + DISP; g.fillText('YOURS TO DISCOVER', 128, 83); })}));
+const POL_BAR_R = C(0xff3030), POL_BAR_B = C(0x3050ff); // tint the lightbar atlas so only the red, then only the blue, lenses light
 const circleGeo = new T.CircleGeometry(1, 20), polA = new T.MeshBasicMaterial({color:0xff2020}), polB = new T.MeshBasicMaterial({color:0x2040ff}), POL_R = C(0xff2020, 7), POL_B = C(0x2850ff, 7), POL_OFF = C(0x100808);
 function buildCar(g, o) {
   const kind = o.kind === 'taxi' ? 'sedan' : o.kind === 'police' ? 'suv' : CAR_SPECS[o.kind] ? o.kind : 'sedan';
@@ -1720,26 +1722,27 @@ if (T.GLTFLoader && T.SkeletonUtils && !/[?&]classic\b/.test(location.search)) {
     const r = gl.scene.getObjectByName('Rider'); (MODELS.cyc = MODELS.cyc || []).push({scene:gl.scene, clips:Object.fromEntries(gl.animations.map(a => [a.name, a])), ud:r ? r.userData : {}, kind:k});
   }, undefined, e => console.warn('cyclist ' + k + ' failed', e));
 }
-// cars: four bodies (sedan, SUV, EV, compact) lofted in Blender, with glass, lamps, grille and trim projected onto the paint and a shared wheel per kind; ?classic keeps the hand-built ones
-if (T.GLTFLoader && !/[?&]classic\b/.test(location.search)) new T.GLTFLoader().load('models/cars.json', gl => {
-  const ds = m => { const c = m.clone(); c.side = T.DoubleSide; return c; }, swap = {Glass:ds(glass), LampW:ds(emit(0xf4f8ff, 2.6)), LampR:ds(emit(0xd01818, 1.9)), Amber:blinkMat};
-  gl.scene.traverse(q => { if (!q.isMesh) return; const n = q.material.name; q.castShadow = !/Lamp|Amber|Plate|Glass/.test(n);
-    if (n === 'Plate') { // UVs from the quad's own bounds (the packer drops untextured UVs); U runs to the viewer's right on both ends of the half-turned car
+// cars: six models from DanielZhabotinsky's "Low poly model" series on Sketchfab (CC BY 4.0, fictional makes), prepared in Blender by tools/cars/sketchfab.py and
+// packed with gltfpack (meshopt). ?classic, a missing decoder or a failed load keeps the hand-built ones
+const CAR_LAMP = {}, LAMP_GLOW = {LampHead:[0xfff2dc, 2.2], LampBrake:[0xff3020, 1.6], LampBlink:[0xffa020, 0], LampBar:[0xffffff, 0], LampSign:[0xfff0b0, 1.8]}; // lamps glow through their own atlas
+if (T.GLTFLoader && window.MeshoptDecoder && !/[?&]classic\b/.test(location.search)) new T.GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('models/cars.json', gl => {
+  gl.scene.traverse(q => { if (!q.isMesh) return; const m = q.material, n = m.name; q.castShadow = !/Lamp|Glass|Plate/.test(n);
+    if (LAMP_GLOW[n] && !(CAR_LAMP[n] || []).includes(m)) { m.emissive.copy(C(LAMP_GLOW[n][0])); m.emissiveMap = m.map; m.emissiveIntensity = LAMP_GLOW[n][1]; (CAR_LAMP[n] = CAR_LAMP[n] || []).push(m); }
+    if (/^Livery_/.test(n)) m.envMapIntensity = 1.3;
+    if (n === 'Plate') { // UVs from the quad's own bounds; U runs to the viewer's right on both ends of the half-turned car
       const ge = q.geometry, p = ge.attributes.position, front = /front/.test(q.name + q.parent.name), uv = []; ge.computeBoundingBox(); const bb = ge.boundingBox;
       for (let i = 0; i < p.count; i++) { const u = (p.getX(i) - bb.min.x) / (bb.max.x - bb.min.x); uv.push(front ? 1 - u : u, (p.getY(i) - bb.min.y) / (bb.max.y - bb.min.y)); }
-      ge.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); q.userData.plate = true; }
-    if (swap[n]) q.material = swap[n]; else { q.material.side = T.DoubleSide; q.material.envMapIntensity = /Chrome|Rim|LampLens/.test(n) ? 1.6 : 0.8; } });
-  MODELS.cars = {}; for (const k of ['sedan', 'suv', 'ev', 'compact']) { const c = gl.scene.getObjectByName('Car_' + k); if (c) MODELS.cars[k] = c; }
+      ge.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); q.userData.plate = true; } });
+  MODELS.cars = {}; for (const k of ['sedan', 'suv', 'ev', 'compact', 'police', 'taxi']) { const c = gl.scene.getObjectByName('Car_' + k); if (c) MODELS.cars[k] = c; }
 }, undefined, e => console.warn('car models failed, keeping the built-in ones', e));
-const carPaintVC = c => mats['cpv' + c] || (mats['cpv' + c] = Object.assign(carPaint(c).clone(), {vertexColors:true})); // the model's vertex colour is baked occlusion
 function buildCarModel(g, o, kind) {
-  const src = MODELS.cars[kind], car = src.clone(), ud = src.userData, [roofY, roofZ] = ud.roof, w = ud.halfW, wheels = [];
+  const src = MODELS.cars[o.kind] || MODELS.cars[kind], car = src.clone(), ud = src.userData, [roofY, roofZ] = ud.roof, w = ud.halfW, own = ud.own || [], wheels = [];
   car.rotation.y = Math.PI; g.add(car); // the model's nose is Blender +Y, which lands on -z
   const col = o.col === undefined ? 0xa8adb3 : o.col, plate = plates[Math.floor(hh(col + (o.skew || 0) * 99) * 4)];
-  car.traverse(q => { if (/^Wheel_/.test(q.name)) wheels.push(q); if (!q.isMesh) return; if (q.material.name === 'Paint') q.material = carPaintVC(col); if (q.userData.plate) q.material = plate; });
+  car.traverse(q => { if (/^Wheel_/.test(q.name)) wheels.push(q); if (!q.isMesh) return; if (/^Paint_/.test(q.material.name)) q.material = carPaint(col); if (q.userData.plate) q.material = plate; });
   wheels.r = ud.wheelR; g.userData.wheels = wheels;
-  if (o.kind === 'taxi') rbox(g, 0.6, 0.16, 0.22, 0.06, emit(0xffd84a, 2.2), 0, roofY + 0.08, roofZ);
-  if (o.kind === 'police') { const rz = roofZ + 0.55;
+  if (o.kind === 'taxi' && !own.includes('LampSign')) rbox(g, 0.6, 0.16, 0.22, 0.06, emit(0xffd84a, 2.2), 0, roofY + 0.08, roofZ);  // a model with its own beacon or lightbar keeps it
+  if (o.kind === 'police' && !own.includes('LampBar')) { const rz = roofZ + 0.55;
     for (const sd of [-1, 1]) { const d = new T.Mesh(PLANE, policeDecal); d.scale.set(3.0, 0.56, 1); d.rotation.y = sd * Math.PI / 2; d.position.set(sd * (w + 0.012), 0.82, -0.1); g.add(d); }
     rbox(g, 1.2, 0.07, 0.26, 0.05, lam(0x111316), 0, roofY + 0.04, rz); rbox(g, 0.52, 0.06, 0.2, 0.04, polA, -0.3, roofY + 0.09, rz); rbox(g, 0.52, 0.06, 0.2, 0.04, polB, 0.3, roofY + 0.09, rz); }
 }
@@ -2209,6 +2212,8 @@ function render() {
   sigMat.color.copy(Math.sin(S.t * 5) > 0 ? SIG_ON : SIG_OFF); { const k = Math.sin(S.t * 11) > 0; polA.color.copy(k ? POL_R : POL_OFF); polB.color.copy(k ? POL_OFF : POL_B); }
   { const north = !!DISTRICTS[d].north; far.visible = !north; farN.visible = north; tramWire.visible = !DISTRICTS[d].noTram; roadU.uRoadDist.value = S.dist; }
   far.userData.beacon.visible = Math.sin(S.t * 3) > 0; updateTower(S.t, fogCol); blinkMat.color.copy(Math.sin(S.t * 8) > 0 ? BLINK_ON : BLINK_OFF);
+  for (const m of CAR_LAMP.LampBlink || []) m.emissiveIntensity = Math.sin(S.t * 8) > 0 ? 2.4 : 0;                                   // hazards
+  { const k = Math.sin(S.t * 11) > 0; for (const m of CAR_LAMP.LampBar || []) { m.emissive.copy(k ? POL_BAR_R : POL_BAR_B); m.emissiveIntensity = 3; } } // red lens, then blue
 
   const playing = S.mode !== 'title';
   player.position.set(P.x, P.y, 0);
