@@ -275,7 +275,7 @@ if (renderer.capabilities.isWebGL2 && renderer.extensions.get('EXT_color_buffer_
     const rt = new T.WebGLMultisampleRenderTarget(4, 4, {type:T.HalfFloatType, format:T.RGBAFormat, minFilter:T.LinearFilter, magFilter:T.LinearFilter});
     composer = new T.EffectComposer(renderer, rt);
     composer.addPass(new T.RenderPass(scene, camera));
-    bloom = new T.UnrealBloomPass(new T.Vector2(256, 256), 0.8, 0.85, 0.9); composer.addPass(bloom);
+    bloom = new T.UnrealBloomPass(new T.Vector2(512, 512), 0.5, 0.2, 1.0); composer.addPass(bloom);
     finalPass = new T.ShaderPass({
       uniforms:{tDiffuse:{value:null}, uTime:{value:0}, uDanger:{value:0}, uExposure:{value:0.92}},
       vertexShader:'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -375,9 +375,8 @@ function normalFrom(w, h, draw, strength) { // height field drawn in greys -> ta
   g.putImageData(out, 0, 0); const t = new T.CanvasTexture(c); t.anisotropy = 8; return t;
 }
 const glowTex = canvasTex(64, 64, (g) => { const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.35, 'rgba(255,255,255,.35)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); });
-function glow(parent, color, size, x, y, z, opacity) {
-  const s = new T.Sprite(new T.SpriteMaterial({map:glowTex, color:C(color, 1.4), blending:T.AdditiveBlending, depthWrite:false, transparent:true, opacity:opacity || 0.8}));
-  s.scale.set(size, size, 1); s.position.set(x || 0, y || 0, z || 0); parent.add(s); return s;
+function glow(parent) { // halo sprites retired: lights read from their emissive parts, real spotlights and a tight bloom
+  const s = new T.Object3D(); parent.add(s); return s;
 }
 function hazard(rep) {
   const t = canvasTex(128, 16, (g) => { g.fillStyle = '#f2b61f'; g.fillRect(0, 0, 128, 16); g.fillStyle = '#15171c'; for (let k = -1; k < 9; k++) { g.beginPath(); g.moveTo(k * 16, 16); g.lineTo(k * 16 + 8, 0); g.lineTo(k * 16 + 16, 0); g.lineTo(k * 16 + 8, 16); g.fill(); } });
@@ -549,6 +548,14 @@ function updateTower(t, haze) {
 /* ---------- road ---------- */
 const RXp = k => (8 + k) * 32;
 const PUDDLES = []; for (let i = 0; i < 9; i++) PUDDLES.push([118 + hh(i * 3.3) * 270, hh(i * 7.9) * 512, 14 + hh(i * 2.1) * 30, 9 + hh(i * 4.7) * 18, hh(i) * 3]);
+for (const q of PUDDLES) { // keep each puddle clear of the streetcar strip's edges, where districts without a line resample the road and would slice it in half
+  const ex = Math.hypot(q[2] * Math.cos(q[4]), q[3] * Math.sin(q[4])) + 3, lo = 102 + ex, hi = 410 - ex;
+  const bad = [[219.2 - ex, 219.2 + ex], [292.8 - ex, 297.2 + ex], [370.8 - ex, 370.8 + ex]].reduce((m, b) => m.length && b[0] <= m[m.length - 1][1] ? (m[m.length - 1][1] = Math.max(m[m.length - 1][1], b[1]), m) : (m.push(b), m), []);
+  let x = Math.min(hi, Math.max(lo, q[0])); for (const [l, r] of bad) if (x > l && x < r) x = x - l < r - x && l >= lo ? l : r <= hi ? r : l;
+  q[0] = x; }
+const paintPuddles = (g, fill, a) => { g.fillStyle = fill; g.globalAlpha = a; // feathered: six stacked ellipses, so a puddle fades into the asphalt instead of ending in a hard rim
+  for (const q of PUDDLES) for (let k = 5; k >= 0; k--) { const f = 1 + k * 0.1; g.beginPath(); g.ellipse(q[0], q[1], q[2] * f, q[3] * f, q[4], 0, 7); g.fill(); }
+  g.globalAlpha = 1; };
 const roadTex = canvasTex(512, 512, (g) => {
   const m = 32; // px per metre, 16 m square tile
   g.fillStyle = '#1b1f29'; g.fillRect(0, 0, 512, 512);
@@ -564,7 +571,7 @@ const roadTex = canvasTex(512, 512, (g) => {
   for (let i = 0; i < 150; i++) { g.fillStyle = ['#a8571c', '#c08a24', '#7a3a16', '#b0461c'][i % 4]; const e = hh(i * 2.9) > 0.5 ? RXp(-4.5) + hh(i * 3.3) * 34 : RXp(4.5) - hh(i * 3.3) * 34; g.fillRect(e, hh(i * 7.1) * 512, 4, 3); }  // November leaves in the gutter
   g.fillStyle = '#171b24'; g.fillRect(150, 300, 70, 46); g.fillRect(330, 90, 54, 80);       // tar patches
   g.fillStyle = '#2a2f3a'; g.beginPath(); g.arc(352, 400, 12, 0, 7); g.fill(); g.strokeStyle = '#14171e'; g.beginPath(); g.arc(352, 400, 9, 0, 7); g.stroke(); // manhole
-  g.fillStyle = 'rgba(0,0,0,.4)'; for (const q of PUDDLES) { g.beginPath(); g.ellipse(q[0], q[1], q[2], q[3], q[4], 0, 7); g.fill(); }
+  paintPuddles(g, '#000', 0.1);
   g.fillStyle = '#3a3d46'; g.fillRect(0, 0, 3.2 * m, 512); g.fillRect(512 - 3.2 * m, 0, 3.2 * m, 512); // sidewalks
   g.fillStyle = '#2c2f38'; for (let y = 0; y < 512; y += 64) { g.fillRect(0, y, 3.2 * m, 2); g.fillRect(512 - 3.2 * m, y, 3.2 * m, 2); }
   g.fillStyle = '#62666e'; g.fillRect(3.2 * m - 5, 0, 5, 512); g.fillRect(512 - 3.2 * m, 0, 5, 512);
@@ -575,14 +582,12 @@ const wetTex = canvasTex(512, 512, (g) => { // green = roughness, blue = metalne
   g.fillStyle = 'rgb(0,178,0)'; g.fillRect(0, 0, 512, 512);
   for (let i = 0; i < 2600; i++) { g.fillStyle = 'rgb(0,' + Math.floor(130 + hh(i * 1.7) * 90) + ',0)'; g.fillRect(hh(i * 3.1) * 512, hh(i * 7.7) * 512, 4, 3); }
   g.fillStyle = 'rgb(0,150,0)'; g.fillRect(RX(-1.15), 0, 2.3 * 32, 512);
-  g.fillStyle = 'rgb(0,14,0)'; for (const q of PUDDLES) { g.beginPath(); g.ellipse(q[0], q[1], q[2], q[3], q[4], 0, 7); g.fill(); }
   g.fillStyle = 'rgb(0,60,235)'; for (const k of [-0.7475, 0.7475]) g.fillRect(RX(k) - 2, 0, 4, 512);
   g.fillStyle = 'rgb(0,215,0)'; g.fillRect(0, 0, 102, 512); g.fillRect(410, 0, 102, 512);
 }, true);
 const roadNormal = normalFrom(512, 512, (g) => {
   g.fillStyle = '#808080'; g.fillRect(0, 0, 512, 512);
   for (let i = 0; i < 9000; i++) { const v = Math.floor(96 + hh(i * 1.31) * 64); g.fillStyle = 'rgb(' + v + ',' + v + ',' + v + ')'; g.fillRect(hh(i * 3.17) * 512, hh(i * 7.73) * 512, 2, 2); }
-  g.fillStyle = '#808080'; for (const q of PUDDLES) { g.beginPath(); g.ellipse(q[0], q[1], q[2], q[3], q[4], 0, 7); g.fill(); }
   g.fillStyle = '#585858'; for (const k of [-0.7475, 0.7475]) g.fillRect(RX(k) - 4, 0, 8, 512);
   g.fillStyle = '#a8a8a8'; for (const k of [-0.7475, 0.7475]) g.fillRect(RX(k) - 2, 0, 4, 512);
   g.fillStyle = '#b4b4b4'; g.fillRect(0, 0, 102, 512); g.fillRect(410, 0, 102, 512);
@@ -607,8 +612,8 @@ road.material.onBeforeCompile = sh => {
     { vec2 wm = vUv * 16.0; float sd = step(0.3, abs(vUv.x - 0.5)); // metres; sd = 1 on the sidewalks
       float m = mix(texture2D(uDet, wm / 3.0).r, texture2D(uDet, wm / 2.0).g, sd);
       diffuseColor.rgb *= mix(1.0, 0.1 + m * 1.8, uDetOn); }\n`)
-    .replace('#include <roughnessmap_fragment>', R('roughnessmap_fragment')).replace('#include <metalnessmap_fragment>', R('metalnessmap_fragment')).replace('#include <normal_fragment_maps>', R('normal_fragment_maps').replace('mapN.xy *= normalScale;', `mapN.xy *= normalScale;
-      { vec2 wm = vUv * 16.0; float sd = step(0.3, abs(vUv.x - 0.5)); vec3 dn = mix(texture2D(uNorA, wm / 3.0).xyz, texture2D(uNorP, wm / 2.0).xyz, sd) * 2.0 - 1.0; mapN.xy += dn.xy * uDetOn * mix(1.6, 2.2, sd) * smoothstep(0.12, 0.45, roughnessFactor); } // puddles stay mirror-flat`));
+        .replace('#include <roughnessmap_fragment>', R('roughnessmap_fragment')).replace('#include <metalnessmap_fragment>', R('metalnessmap_fragment')).replace('#include <normal_fragment_maps>', R('normal_fragment_maps').replace('mapN.xy *= normalScale;', `mapN.xy *= normalScale;
+      { vec2 wm = vUv * 16.0; float sd = step(0.3, abs(vUv.x - 0.5)); vec3 dn = mix(texture2D(uNorA, wm / 3.0).xyz, texture2D(uNorP, wm / 2.0).xyz, sd) * 2.0 - 1.0; mapN.xy += dn.xy * uDetOn * mix(1.6, 2.2, sd) * smoothstep(0.12, 0.45, roughnessFactor); } // the polished rails stay smooth`));
 };
 function inPuddle(x, z) { // is this spot on the road inside one of the painted puddles, given how far the road has scrolled?
   const px = (x + 8) * 32, v = (20 - z) / 16 + roadTex.offset.y, py = (1 - (v - Math.floor(v))) * 512;
@@ -1078,8 +1083,8 @@ function skin(b) {
     b.bladeBox.scale.set(2.42, 0.55, 0.16); b.bladeBox.position.set(x, y, z); b.arm.scale.set(1.7, 0.06, 0.06); b.arm.position.set(b.side * (kx + kit.front - 0.8), y + 0.31, z); }
   b.open.visible = shown && kit.shop && hh(b.serial * 5.3) > 0.3; if (b.open.visible) b.open.position.set(b.side * (kx + kit.front - 0.09), 2.55, -SLOT / 3 + 1.0);
   b.photos.forEach((ph, i) => { const q = kit.photos[i]; ph.visible = shown && !!q; if (ph.visible) { ph.material = q.mat; ph.scale.set(q.w, q.h, 1); ph.position.set(b.side * (kx + q.x), q.y, b.side * q.z); } });
-  b.spill.visible = shown && kit.shop;
-  b.halo.visible = shown && !!kit.glow; if (b.halo.visible) { const hh2 = Math.min(kit.h, 13); b.halo.material.color.copy(C(kit.glow)); b.halo.position.set(b.side * (kx - 1.6), hh2 * 0.5, 0); b.halo.scale.set(17, hh2 * 1.7, 1); }
+  b.spill.visible = false;
+  b.halo.visible = false; if (b.halo.visible) { const hh2 = Math.min(kit.h, 13); b.halo.material.color.copy(C(kit.glow)); b.halo.position.set(b.side * (kx - 1.6), hh2 * 0.5, 0); b.halo.scale.set(17, hh2 * 1.7, 1); }
   b.bill.visible = shown && d === 3 && r > 0.3; if (b.bill.visible) b.bill.material = BILL[b.serial % 4];
 }
 // the two curved towers and the saucer
@@ -1095,11 +1100,6 @@ const cityHall = new T.Group(); scene.add(cityHall);
 })();
 
 /* ---------- street furniture: lights, signs, lanterns ---------- */
-const poolMat = new T.MeshBasicMaterial({map:glowTex, color:C(0xffe6c4), blending:T.AdditiveBlending, transparent:true, opacity:0.035, depthWrite:false});
-const shaftMat = new T.ShaderMaterial({transparent:true, blending:T.AdditiveBlending, depthWrite:false, side:T.DoubleSide, fog:false, uniforms:{uCol:{value:C(0xffe6c4, 0.085)}}, // soft beam: fades at its edges, toward the ground and with distance
-  vertexShader:'varying vec3 vN; varying vec3 vV; varying float vH; varying float vD; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); vH = uv.y; vD = -mv.z; gl_Position = projectionMatrix * mv; }',
-  fragmentShader:'uniform vec3 uCol; varying vec3 vN; varying vec3 vV; varying float vH; varying float vD; void main(){ float e = abs(dot(normalize(vN), normalize(vV))); float a = pow(e, 2.6) * (0.1 + 0.9 * vH * vH) * smoothstep(0.0, 0.15, vH) * (1.0 - smoothstep(30.0, 75.0, vD)); gl_FragColor = vec4(uCol * a, 1.0); }'});
-const shaftGeo = new T.ConeGeometry(4.2, 6.3, 32, 1, true);
 const lights = [];
 for (let i = 0; i < 12; i++) {
   const g = new T.Group(), side = i % 2 ? 1 : -1;
@@ -1107,11 +1107,11 @@ for (let i = 0; i < 12; i++) {
   const ak = 'arm' + side, ag = geoCache[ak] || (geoCache[ak] = new T.TubeGeometry(new T.QuadraticBezierCurve3(new T.Vector3(side * 5.3, 6.05, 0), new T.Vector3(side * 5.25, 6.85, 0), new T.Vector3(side * 3.95, 6.42, 0)), 12, 0.05, 8));
   g.add(new T.Mesh(ag, lam(0x1a1e27))); rbox(g, 0.7, 0.1, 0.3, 0.06, 0x2a2e37, side * 3.8, 6.42, 0).rotation.x = Math.PI / 2;
   const lamp = box(g, 0.5, 0.03, 0.22, emit(0xfff0dc, 8), side * 3.8, 6.355, 0);
-  const shaft = new T.Mesh(shaftGeo, shaftMat); shaft.position.set(side * 3.8, 3.2, 0); g.add(shaft);
+  const shaft = new T.Object3D(); g.add(shaft);
   const gl = glow(g, 0xffd9a8, 3.0, side * 3.8, 6.25, 0, 0.55); gl.add(glow(g, 0xffc88a, 13, side * 3.8, 5.4, 0, 0.1));
-  const pool = new T.Mesh(PLANE, poolMat); pool.rotation.x = -Math.PI / 2; pool.scale.set(11, 11, 1); pool.position.set(side * 3.2, 0.03, 0); g.add(pool);
-  if (side < 0) box(g, 10.6, 0.03, 0.03, bas(0x0a0c12), 0, 5.75, 0);
-  g.position.z = 6 - i * 18; scene.add(g); lights.push({g, lamp, gl, pool, shaft, serial:i, side, on:true});
+  const pool = new T.Object3D(); g.add(pool);
+  const proc = g.children.slice(); if (side < 0) box(g, 10.6, 0.03, 0.03, bas(0x0a0c12), 0, 5.75, 0);
+  g.position.z = 6 - i * 18; scene.add(g); lights.push({g, lamp, gl, pool, shaft, serial:i, side, on:true, proc});
 }
 const signTex = {};
 const SUFFIX = {St:1, Ave:1, W:1, E:1, Rd:1, Sq:1};
@@ -1140,7 +1140,8 @@ for (let i = 0; i < 3; i++) {
   cyl(g, 0.13, 6.8, pole, -5.7, 3.4, 0, 0.09); rod(g, 0.07, [-5.7, 6.5, 0], [0.9, 6.7, 0], pole);
   const head = (x, y) => { rbox(g, 0.36, 1.08, 0.3, 0.1, yel, x, y, 0); for (let k = 0; k < 3; k++) { sph(g, 0.115, 0.115, 0.06, k ? lam(0x1a1c14) : sigMat, x, y + 0.34 - k * 0.34, 0.16); box(g, 0.3, 0.03, 0.2, 0x15171c, x, y + 0.47 - k * 0.34, 0.24); } };
   head(-2.4, 5.95); head(0.3, 5.98); head(5.6, 3.0); rod(g, 0.025, [-2.4, 6.6, 0], [-2.4, 6.45, 0], pole); rod(g, 0.025, [0.3, 6.68, 0], [0.3, 6.5, 0], pole);
-  shadows(g); g.position.z = -34 - i * 90; scene.add(g); const it = {g, a, b, serial:i}; inters.push(it);
+  const proc = g.children.filter(c => c !== a && c !== b && c.material !== zebraMat);
+  shadows(g); g.position.z = -34 - i * 90; scene.add(g); const it = {g, a, b, serial:i, proc}; inters.push(it);
 }
 // sidewalk furniture
 const torusGeo = new T.TorusGeometry(0.24, 0.028, 8, 20); torusGeo.rotateY(Math.PI / 2);
@@ -1181,7 +1182,7 @@ const lanterns = [];
 for (let i = 0; i < 6; i++) {
   const g = new T.Group(); box(g, 15, 0.03, 0.03, bas(0x0a0c12), 0, 7.2, 0);
   for (let k = 0; k < 7; k++) { const u = (k - 3) / 3; const s = new T.Mesh(new T.SphereGeometry(0.34, 8, 8), emit(0xe0352a, 3.5)); s.scale.y = 1.2; s.position.set(u * 6.6, 6.75 - (1 - u * u) * 0.5, 0); g.add(s); }
-  g.position.z = -10 - i * 30; g.visible = false; scene.add(g); lanterns.push(g);
+  g.userData.balls = g.children.slice(1); g.position.z = -10 - i * 30; g.visible = false; scene.add(g); lanterns.push(g);
 }
 // rain
 const RAIN = 520, rainPos = new Float32Array(RAIN * 6), rainGeo = new T.BufferGeometry();
@@ -1359,7 +1360,7 @@ function build(type, o) {
       if (MODELS.tram) { // Flexity Outlook modelled in Blender: same 15 m footprint, the route sign swapped in per car
         const t = MODELS.tram.clone(); t.traverse(q => { if (q.isMesh && q.material.name === 'Sign') q.material = m; }); g.add(t);
         for (const sd of [-1, 1]) { glow(g, 0xffd090, 2.0, sd * 0.78, 0.78, 7.72, 0.55); glow(g, 0xfff0d0, 0.5, sd * 0.92, 3.08, 7.5, 0.5); }
-        const pool = new T.Mesh(PLANE, mats.tramPool || (mats.tramPool = new T.MeshBasicMaterial({map:glowTex, color:C(0xffd090, 0.9), blending:T.AdditiveBlending, transparent:true, opacity:0.3, depthWrite:false}))); pool.rotation.x = -Math.PI / 2; pool.scale.set(5, 8, 1); pool.position.set(0, 0.05, 11); g.add(pool);
+        
         break; }
       const red = gloss(0xb81f18), white = gloss(0xe8e4da), dk = lam(0x15171c), steel = gloss(0x8a8f9a);
       for (const [zc, len] of [[4.95, 5.0], [0, 4.5], [-4.95, 5.0]]) {
@@ -1375,7 +1376,7 @@ function build(type, o) {
       rbox(g, 2.12, 1.28, 0.12, 0.1, glass, 0, 2.22, 7.43); box(g, 2.34, 0.15, 0.06, white, 0, 1.5, 7.46); rbox(g, 2.2, 0.36, 0.3, 0.12, dk, 0, 0.64, 7.4); cyl(g, 0.09, 0.3, steel, 0, 0.64, 7.6).rotation.x = Math.PI / 2;
       for (const sd of [-1, 1]) { rod(g, 0.012, [sd * 0.25, 1.66, 7.5], [sd * 0.75, 2.5, 7.5], dk); rbox(g, 0.1, 0.2, 0.16, 0.05, dk, sd * 1.3, 2.75, 7.2);
         for (const dx of [0.84, 0.62]) { sph(g, 0.1, 0.1, 0.04, emit(0xffe6b8, 6), sd * dx, 1.14, 7.47); } glow(g, 0xffd090, 2.2, sd * 0.73, 1.14, 7.62, 0.6); sph(g, 0.05, 0.05, 0.03, emit(0xff3020, 2), sd * 1.02, 1.14, 7.45); }
-      const pool = new T.Mesh(PLANE, mats.tramPool || (mats.tramPool = new T.MeshBasicMaterial({map:glowTex, color:C(0xffd090, 0.9), blending:T.AdditiveBlending, transparent:true, opacity:0.3, depthWrite:false}))); pool.rotation.x = -Math.PI / 2; pool.scale.set(5, 8, 1); pool.position.set(0, 0.05, 11); g.add(pool);
+      
       box(g, 0.9, 0.12, 1.2, dk, 0, 3.55, 0.2); rod(g, 0.03, [0, 3.6, -0.3], [0, 4.6, 0.7], dk); rod(g, 0.03, [0, 4.6, 0.7], [0, 5.52, 0], dk); rod(g, 0.03, [-0.75, 5.54, 0], [0.75, 5.54, 0], steel); rod(g, 0.02, [-0.3, 3.6, -0.3], [-0.3, 4.6, 0.7], dk); rod(g, 0.02, [0.3, 3.6, -0.3], [0.3, 4.6, 0.7], dk);
       break; }
     case 'scaffold': {
@@ -1392,7 +1393,8 @@ function build(type, o) {
     case 'coyote': if (MODELS.coyote) { rigged(g, 'coyote', 0, 2.3, COYOTE_FACE); play(g, 'Run'); break; } buildCoyote(g); g.rotation.y = Math.PI; g.scale.setScalar(2.2); break;
     case 'cyclist': buildCyclist(g, o); g.rotation.y = o.dir > 0 ? -Math.PI / 2 : Math.PI / 2; break;
     case 'token': { const c = cyl(g, 0.26, 0.06, emit(0xe8b93a, 1.8), 0, 0, 0); c.rotation.x = Math.PI / 2; const i = cyl(g, 0.12, 0.07, bas(0x9a7418), 0, 0, 0); i.rotation.x = Math.PI / 2; break; }
-    case 'puck': cyl(g, 0.3, 0.16, 0x0b0d12, 0, 0, 0); cyl(g, 0.3, 0.02, 0x4a505c, 0, 0.09, 0); glow(g, 0xffb347, 2.2, 0, 0, 0, 0.6); break;
+    case 'puck': { cyl(g, 0.3, 0.16, 0x0b0d12, 0, 0, 0); cyl(g, 0.3, 0.02, 0x4a505c, 0, 0.09, 0); // a lit amber rim marks the pickup
+      const ring = new T.Mesh(geoCache.puckRing || (geoCache.puckRing = new T.TorusGeometry(0.315, 0.028, 6, 36)), mats.puckRing || (mats.puckRing = emit(0xffb347, 2.4))); ring.rotation.x = Math.PI / 2; g.add(ring); break; }
     case 'coffee': { // a Tim Hortons cup
       const tm = mats.tims || (mats.tims = new T.MeshStandardMaterial({roughness:0.5, envMapIntensity:0.6, map:canvasTex(512, 256, (c) => { c.fillStyle = '#c8102e'; c.fillRect(0, 0, 512, 256); c.fillStyle = '#fff'; c.fillRect(0, 14, 512, 5); c.fillRect(0, 236, 512, 5); c.textAlign = 'center'; c.textBaseline = 'middle';
         for (const x of [128, 384]) { c.font = 'italic 700 62px Georgia, "Times New Roman", serif'; c.fillText('Tim Hortons', x, 112, 236); c.font = '600 20px ' + DISP; c.fillText('A L W A Y S   F R E S H', x, 172); } })}));
@@ -1466,7 +1468,6 @@ function buildCar(g, o) {
   box(g, 0.05, 0.08, 0.14, trimDk, 0, top + 0.06, st[clad ? 7 : 6][0] + 0.25);                                                              // shark-fin antenna
   rbox(g, w * 1.9, 0.12, 0.08, 0.05, trimDk, 0, b + 0.06, zr + 0.06);
   for (const z of [zf + 0.04, zr + 0.02]) { const pf = new T.Mesh(PLANE, plates[Math.floor(hh(o.col + z + (o.skew || 0) * 99) * 4)]); pf.scale.set(0.5, 0.19, 1); pf.position.set(0, b + 0.2, z + (z > 0 ? 0.04 : -0.04)); if (z < 0) pf.rotation.y = Math.PI; g.add(pf); }
-  if (o.drive) { const beam = new T.Mesh(PLANE, mats.carBeam || (mats.carBeam = new T.MeshBasicMaterial({map:glowTex, color:C(0xfff0d8, 0.9), blending:T.AdditiveBlending, transparent:true, opacity:0.4, depthWrite:false}))); beam.rotation.x = -Math.PI / 2; beam.scale.set(2.6, 7, 1); beam.position.set(0, 0.03, zf + 4); g.add(beam); }
   if (o.kind === 'taxi') { rbox(g, 0.6, 0.16, 0.22, 0.06, emit(0xffd84a, 2.2), 0, top + 0.1, st[5][0]); }
   if (o.kind === 'police') { for (const sd of [-1, 1]) { const d = new T.Mesh(PLANE, policeDecal); d.scale.set(3.0, 0.56, 1); d.rotation.y = sd * Math.PI / 2; d.position.set(sd * (w + 0.012), (b + sh) / 2 + 0.05, -0.1); g.add(d); }
     rbox(g, 1.2, 0.07, 0.26, 0.05, dk, 0, top + 0.05, st[5][0] + 0.1); rbox(g, 0.52, 0.06, 0.2, 0.04, polA, -0.3, top + 0.1, st[5][0] + 0.1); rbox(g, 0.52, 0.06, 0.2, 0.04, polB, 0.3, top + 0.1, st[5][0] + 0.1);
@@ -1500,6 +1501,18 @@ if (T.GLTFLoader && !/[?&]classic\b/.test(location.search)) new T.GLTFLoader().l
     if (part === 'wood' && !barkMat.map) { barkMat.map = o.material.map; barkMat.normalMap = o.material.normalMap; barkMat.normalScale.set(1.2, 1.2); barkMat.color.set(0x9a9088); barkMat.needsUpdate = true; }
     if (part !== 'wood' && o.material.map) { leafMat.map = o.material.map; leafMat.alphaTest = 0.45; leafMat.needsUpdate = true; } });
   if (ez.maple && ez.oak && ez.young) { EZT = ez; for (const e of TREES) swapTree(e); } }, undefined, e => console.warn('trees', e));
+if (T.GLTFLoader && !/[?&]classic\b/.test(location.search)) new T.GLTFLoader().load('models/fixtures.json', gl => { // street light, signals and lantern, modelled in Blender
+  const F = {}; for (const k of ['StreetLight', 'Signal', 'Lantern']) { F[k] = gl.scene.getObjectByName(k); if (!F[k]) return; F[k].position.set(0, 0, 0); }
+  gl.scene.traverse(q => { if (!q.isMesh) return; q.castShadow = !/Lens|SigRed|PedFace/.test(q.material.name); q.receiveShadow = true; if (q.material.name === 'SigRed') q.material = sigMat; });
+  const lens = o => { let r = null; o.traverse(q => { if (q.isMesh && q.material.name === 'LampLens') r = q; }); return r; };
+  for (const l of lights) { for (const c of l.proc) c.visible = false; const m = F.StreetLight.clone(); m.position.set(l.side * 5.3, 0, 0); m.rotation.y = l.side > 0 ? 0 : Math.PI; l.g.add(m);
+    l.lamp = lens(m); l.lamp.material = l.on ? emit(0xfff0dc, 6) : bas(0x3a3a3a); }
+  for (const it of inters) { for (const c of it.proc) c.visible = false; it.g.add(F.Signal.clone()); }
+  const cord = new T.CylinderGeometry(0.006, 0.006, 1, 4), cordM = bas(0x0a0c12);
+  for (const g of lanterns) for (const b of g.userData.balls) { b.visible = false; const m = F.Lantern.clone(); m.position.copy(b.position); m.rotation.y = hh(b.position.x * 3.1) * 3; g.add(m);
+    const len = 7.2 - (b.position.y + 0.55), c = new T.Mesh(cord, cordM); c.scale.y = len; c.position.set(b.position.x, b.position.y + 0.55 + len / 2, 0); g.add(c); }
+  MODELS.fixtures = F;
+}, undefined, err => console.warn('fixtures failed, keeping the built-in lights', err));
 if (T.GLTFLoader && !/[?&]classic\b/.test(location.search)) new T.GLTFLoader().load('models/tram.json', gl => { // TTC Flexity Outlook, built in Blender
   gl.scene.traverse(q => { if (!q.isMesh) return; q.castShadow = true; q.receiveShadow = true; const mt = q.material, n = mt.name;
     if (n === 'Sign') { const uv = q.geometry.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i)); } // canvas textures flip Y, glTF ones don't
@@ -1588,8 +1601,7 @@ function buildCyclist(g, o) {
   rod(bike, 0.02, [0, 0.36, 0.1], [0, 0.94, 0.22], fr); rod(bike, 0.02, [0, 0.9, 0.2], [0, 0.9, -0.36], fr); rod(bike, 0.022, [0, 0.36, 0.1], [0, 0.86, -0.36], fr); rod(bike, 0.016, [0, 0.36, 0.1], [0, 0.34, 0.54], fr); rod(bike, 0.016, [0, 0.9, 0.2], [0, 0.34, 0.54], fr);
   rod(bike, 0.018, [0, 0.34, -0.54], [0, 1.04, -0.38], fr); rod(bike, 0.016, [-0.26, 1.05, -0.38], [0.26, 1.05, -0.38], dk); rbox(bike, 0.13, 0.05, 0.26, 0.04, dk, 0, 0.97, 0.24); cyl(bike, 0.085, 0.02, gloss(0x9aa0aa), 0, 0.36, 0.1).rotation.z = Math.PI / 2;
   cyl(bike, 0.042, 0.075, 0x15171c, 0, 0.98, -0.43).rotation.x = Math.PI / 2; sph(bike, 0.033, 0.033, 0.012, emit(0xfff4e0, 5), 0, 0.98, -0.468); glow(bike, 0xfff0d8, 0.3, 0, 0.98, -0.5, 0.55);
-  const beam = new T.Mesh(PLANE, mats.bikeBeam || (mats.bikeBeam = new T.MeshBasicMaterial({map:glowTex, color:C(0xfff0d8, 0.8), blending:T.AdditiveBlending, transparent:true, opacity:0.32, depthWrite:false})));
-  beam.rotation.x = -Math.PI / 2; beam.scale.set(1.5, 3.4, 1); beam.position.set(0, 0.03, -2.4); bike.add(beam);
+
   rbox(bike, 0.05, 0.035, 0.03, 0.012, 0x15171c, 0, 0.82, 0.51); sph(bike, 0.02, 0.014, 0.008, emit(0xff2010, 4), 0, 0.82, 0.527); glow(bike, 0xff3020, 0.22, 0, 0.82, 0.55, 0.45);
   const r = person({civ:true, skin:0xd9a47c, top:o.top || 0xd8e020, legs:0x23262e, helmet:o.helmet}); r.position.set(0, 0.06, 0.16); g.add(r); g.userData.rider = r;
 }
@@ -1805,7 +1817,7 @@ function togglePause() {
 function scroll(dz) {
   roadTex.offset.y += dz / 16;
   for (const b of buildings) { b.g.position.z += dz; if (b.g.position.z > 18) { b.g.position.z -= NB * SLOT; b.serial += NB * 2; skin(b); } }
-  for (const l of lights) { l.g.position.z += dz; if (l.g.position.z > 14) { l.g.position.z -= 12 * 18; l.serial += 12; const on = l.on = hh(l.serial * 7.1) < 0.8; l.gl.visible = l.pool.visible = l.shaft.visible = on; l.lamp.material = on ? emit(0xfff0dc, 8) : bas(0x3a3a3a); } }
+  for (const l of lights) { l.g.position.z += dz; if (l.g.position.z > 14) { l.g.position.z -= 12 * 18; l.serial += 12; const on = l.on = hh(l.serial * 7.1) < 0.8; l.gl.visible = l.pool.visible = l.shaft.visible = on; l.lamp.material = on ? emit(0xfff0dc, 6) : bas(0x3a3a3a); } }
   { const act = lights.filter(l => lampsOn && l.on && l.g.position.z < 9 && l.g.position.z > -64).sort((a, b) => Math.abs(a.g.position.z + 3) - Math.abs(b.g.position.z + 3));
     for (let n = 0; n < 4; n++) { const l = act[n], L = lamps[n]; if (!l) { L.intensity = 0; continue; } const z = l.g.position.z;
       L.position.set(l.side * 3.8, 6.3, z); L.target.position.set(l.side * 2.4, 0, z); L.intensity = 3.6 * clamp((z + 64) / 12, 0, 1) * (l.serial % 7 === 3 && hh(Math.floor(S.t * 16)) > 0.55 ? 0.2 : 1); } }

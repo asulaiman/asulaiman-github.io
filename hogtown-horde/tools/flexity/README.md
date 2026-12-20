@@ -11,4 +11,4 @@ blender -b -P flexity.py -- tram.glb decals.png      # ~7k triangles, ~370 KB
 python3 ../rocketbox/glb2json.py ../../models tram.glb  # output dir first, then the .glb files
 ```
 The game swaps the `Sign` material for its per-route canvas sign, flips that mesh's V coordinate once
-(canvas textures flip Y; glTF ones don't), makes `Glass` see-through, and keeps the headlight glows and light pool.
+(canvas textures flip Y; glTF ones don't), and makes `Glass` see-through. Headlights read from their emissive lenses and bloom (no glow sprites or light pool).
