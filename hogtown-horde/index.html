@@ -1538,7 +1538,7 @@ function build(type, o) {
       const w = o.who && WHO[o.who], z = person({zombie:true, who:o.who, skin:w ? w.skin : o.fast ? 0xa9b878 : 0x8a9c74, top:w ? w.top : o.top, legs:w ? w.legs : 0x2b2f3a, tie:o.tie || o.who === 'ford'}); z.rotation.y = Math.PI; g.add(z); g.userData.z = z;
       if (w) { const tg = nameTag(w.name); tg.position.y = o.who === 'chow' ? 2.15 : 2.4; g.add(tg); } break; }
     case 'coyote': if (MODELS.coyote) { rigged(g, 'coyote', 0, 2.3, COYOTE_FACE); play(g, 'Run'); break; } buildCoyote(g); g.rotation.y = Math.PI; g.scale.setScalar(2.2); break;
-    case 'cyclist': buildCyclist(g, o); g.rotation.y = o.dir > 0 ? -Math.PI / 2 : Math.PI / 2; break;
+    case 'cyclist': (MODELS.bike && MODELS.cyc ? buildCyclistModel : buildCyclist)(g, o); g.rotation.y = o.dir > 0 ? -Math.PI / 2 : Math.PI / 2; break;
     case 'token': { const c = cyl(g, 0.26, 0.06, emit(0xe8b93a, 1.8), 0, 0, 0); c.rotation.x = Math.PI / 2; const i = cyl(g, 0.12, 0.07, bas(0x9a7418), 0, 0, 0); i.rotation.x = Math.PI / 2; break; }
     case 'puck': { cyl(g, 0.3, 0.16, 0x0b0d12, 0, 0, 0); cyl(g, 0.3, 0.02, 0x4a505c, 0, 0.09, 0); // a lit amber rim marks the pickup
       const ring = new T.Mesh(geoCache.puckRing || (geoCache.puckRing = new T.TorusGeometry(0.315, 0.028, 6, 36)), mats.puckRing || (mats.puckRing = emit(0xffb347, 2.4))); ring.rotation.x = Math.PI / 2; g.add(ring); break; }
@@ -1585,7 +1585,9 @@ const plates = [0, 1, 2, 3].map(i => new T.MeshBasicMaterial({color:new T.Color(
   g.font = '600 15px ' + DISP; g.fillText('O N T A R I O', 128, 15); g.font = '800 52px ' + DISP; g.fillText(['BXTR 482', 'CKLM 907', 'AZPH 316', 'BWND 650'][i], 128, 50); g.font = '600 12px ' + DISP; g.fillText('YOURS TO DISCOVER', 128, 83); })}));
 const circleGeo = new T.CircleGeometry(1, 20), polA = new T.MeshBasicMaterial({color:0xff2020}), polB = new T.MeshBasicMaterial({color:0x2040ff}), POL_R = C(0xff2020, 7), POL_B = C(0x2850ff, 7), POL_OFF = C(0x100808);
 function buildCar(g, o) {
-  const kind = o.kind === 'taxi' ? 'sedan' : o.kind === 'police' ? 'suv' : CAR_SPECS[o.kind] ? o.kind : 'sedan', geo = carGeo(kind), sp = geo.sp, b = sp.b, st = sp.st, n = st.length;
+  const kind = o.kind === 'taxi' ? 'sedan' : o.kind === 'police' ? 'suv' : CAR_SPECS[o.kind] ? o.kind : 'sedan';
+  if (MODELS.cars && MODELS.cars[kind]) return buildCarModel(g, o, kind);
+  const geo = carGeo(kind), sp = geo.sp, b = sp.b, st = sp.st, n = st.length;
   const paint = carPaint(o.col), dk = lam(0x111316), trimDk = gloss(0x16181c), rimM = gloss(0x9aa0aa), w = st[3][1], sh = st[4][2], top = st[5][3], zf = st[0][0], zr = st[n - 1][0], rr = sp.r, clad = kind === 'suv';
   g.add(new T.Mesh(geo.paint, paint), new T.Mesh(geo.glass, glass)); box(g, w * 1.8, 0.12, zf - zr - 0.3, dk, 0, b, (zf + zr) / 2);
   for (const sd of [-1, 1]) {
@@ -1707,6 +1709,60 @@ if (T.GLTFLoader && !/[?&]classic\b/.test(location.search)) new T.GLTFLoader().l
   const s = gl.scene.getObjectByName('CN_Shaft'); if (s && s.userData.lift) cnTower.userData.liftPath = {p:JSON.parse(s.userData.lift), a:s.userData.liftA};
   MODELS.cntower = gl.scene;
 }, undefined, err => console.warn('CN Tower model failed, keeping the built-in one', err));
+// cyclists: a hybrid bike and two Rocketbox riders (a courier and a commuter) posed onto it in Blender; ?classic keeps the hand-built one
+const CYC_SEAT0 = 0.16, CYC_U = new T.Vector3(0, Math.sin(73 * Math.PI / 180), Math.cos(73 * Math.PI / 180)), CYC_GEAR = 0.348 * 2.8; // road per radian of crank
+if (T.GLTFLoader && T.SkeletonUtils && !/[?&]classic\b/.test(location.search)) {
+  new T.GLTFLoader().load('models/bike.json', gl => { gl.scene.traverse(q => { if (!q.isMesh) return; const n = q.material.name; q.castShadow = !/Lamp/.test(n); q.material.side = T.DoubleSide;
+      if (n === 'LampW') q.material = emit(0xfff4e0, 5); if (n === 'LampR') q.material = emit(0xff2010, 4); if (n === 'Alloy') q.material.envMapIntensity = 1.3; });
+    MODELS.bike = gl.scene; }, undefined, e => console.warn('bike model failed, keeping the built-in cyclist', e));
+  for (const k of ['courier', 'commuter']) new T.GLTFLoader().load('models/cyclist_' + k + '.json', gl => {
+    gl.scene.traverse(q => { if (q.isMesh) { q.frustumCulled = false; q.castShadow = true; if (q.material.isMeshStandardMaterial && !/Helmet|Bag/.test(q.material.name)) { q.material.metalness = 0; q.material.roughness = 0.8; } } });
+    const r = gl.scene.getObjectByName('Rider'); (MODELS.cyc = MODELS.cyc || []).push({scene:gl.scene, clips:Object.fromEntries(gl.animations.map(a => [a.name, a])), ud:r ? r.userData : {}, kind:k});
+  }, undefined, e => console.warn('cyclist ' + k + ' failed', e));
+}
+// cars: four bodies (sedan, SUV, EV, compact) lofted in Blender, with glass, lamps, grille and trim projected onto the paint and a shared wheel per kind; ?classic keeps the hand-built ones
+if (T.GLTFLoader && !/[?&]classic\b/.test(location.search)) new T.GLTFLoader().load('models/cars.json', gl => {
+  const ds = m => { const c = m.clone(); c.side = T.DoubleSide; return c; }, swap = {Glass:ds(glass), LampW:ds(emit(0xf4f8ff, 2.6)), LampR:ds(emit(0xd01818, 1.9)), Amber:blinkMat};
+  gl.scene.traverse(q => { if (!q.isMesh) return; const n = q.material.name; q.castShadow = !/Lamp|Amber|Plate|Glass/.test(n);
+    if (n === 'Plate') { // UVs from the quad's own bounds (the packer drops untextured UVs); U runs to the viewer's right on both ends of the half-turned car
+      const ge = q.geometry, p = ge.attributes.position, front = /front/.test(q.name + q.parent.name), uv = []; ge.computeBoundingBox(); const bb = ge.boundingBox;
+      for (let i = 0; i < p.count; i++) { const u = (p.getX(i) - bb.min.x) / (bb.max.x - bb.min.x); uv.push(front ? 1 - u : u, (p.getY(i) - bb.min.y) / (bb.max.y - bb.min.y)); }
+      ge.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); q.userData.plate = true; }
+    if (swap[n]) q.material = swap[n]; else { q.material.side = T.DoubleSide; q.material.envMapIntensity = /Chrome|Rim|LampLens/.test(n) ? 1.6 : 0.8; } });
+  MODELS.cars = {}; for (const k of ['sedan', 'suv', 'ev', 'compact']) { const c = gl.scene.getObjectByName('Car_' + k); if (c) MODELS.cars[k] = c; }
+}, undefined, e => console.warn('car models failed, keeping the built-in ones', e));
+const carPaintVC = c => mats['cpv' + c] || (mats['cpv' + c] = Object.assign(carPaint(c).clone(), {vertexColors:true})); // the model's vertex colour is baked occlusion
+function buildCarModel(g, o, kind) {
+  const src = MODELS.cars[kind], car = src.clone(), ud = src.userData, [roofY, roofZ] = ud.roof, w = ud.halfW, wheels = [];
+  car.rotation.y = Math.PI; g.add(car); // the model's nose is Blender +Y, which lands on -z
+  const col = o.col === undefined ? 0xa8adb3 : o.col, plate = plates[Math.floor(hh(col + (o.skew || 0) * 99) * 4)];
+  car.traverse(q => { if (/^Wheel_/.test(q.name)) wheels.push(q); if (!q.isMesh) return; if (q.material.name === 'Paint') q.material = carPaintVC(col); if (q.userData.plate) q.material = plate; });
+  wheels.r = ud.wheelR; g.userData.wheels = wheels;
+  if (o.kind === 'taxi') rbox(g, 0.6, 0.16, 0.22, 0.06, emit(0xffd84a, 2.2), 0, roofY + 0.08, roofZ);
+  if (o.kind === 'police') { const rz = roofZ + 0.55;
+    for (const sd of [-1, 1]) { const d = new T.Mesh(PLANE, policeDecal); d.scale.set(3.0, 0.56, 1); d.rotation.y = sd * Math.PI / 2; d.position.set(sd * (w + 0.012), 0.82, -0.1); g.add(d); }
+    rbox(g, 1.2, 0.07, 0.26, 0.05, lam(0x111316), 0, roofY + 0.04, rz); rbox(g, 0.52, 0.06, 0.2, 0.04, polA, -0.3, roofY + 0.09, rz); rbox(g, 0.52, 0.06, 0.2, 0.04, polB, 0.3, roofY + 0.09, rz); }
+}
+function tinted(m, c) { const k = 't' + m.uuid + c; if (!mats[k]) { mats[k] = m.clone(); mats[k].color.copy(C(c)); } return mats[k]; }
+function buildCyclistModel(g, o) {
+  const R = MODELS.cyc[Math.floor(Math.random() * MODELS.cyc.length)], lean = new T.Group(), bike = MODELS.bike.clone(true), rider = T.SkeletonUtils.clone(R.scene); g.add(lean); lean.add(bike, rider);
+  bike.traverse(q => { if (q.isMesh && q.material.name === 'Frame') q.material = tinted(q.material, o.col || 0x2a6ea8); });
+  rider.traverse(q => { if (!q.isMesh) return; const n = q.material.name; if (n === 'Helmet' && o.helmet) q.material = tinted(q.material, o.helmet); if (n === 'Bag' && o.top) q.material = tinted(q.material, o.top); });
+  const seat = bike.getObjectByName('Seat'); if (seat) seat.position.addScaledVector(CYC_U, (R.ud.seat || CYC_SEAT0) - CYC_SEAT0);   // saddle height for this rider
+  const mix = new T.AnimationMixer(rider), ride = R.clips.Ride && mix.clipAction(R.clips.Ride), stop = R.clips.Stop && mix.clipAction(R.clips.Stop);
+  for (const a of [ride, stop]) if (a) { a.play(); a.timeScale = 0; }
+  const c = g.userData.cyc = {mix, ride, stop, lean, wf:bike.getObjectByName('WheelF'), wr:bike.getObjectByName('WheelR'), crank:bike.getObjectByName('Crank'), pl:bike.getObjectByName('PedalL'), pr:bike.getObjectByName('PedalR'),
+    stopLean:R.ud.stopLean || 0.1, stopPhase:R.ud.stopPhase || 1.05, phi:Math.random() * 6.28, w:1};
+  cycPose(c, 0, 0);
+}
+function cycPose(c, speed, dt) { // wheels roll with the road, the crank turns through the gear, the Ride clip follows the crank; stopped, it blends to a foot down and a lean
+  const d = speed * dt; c.phi = (c.phi + d / CYC_GEAR) % (2 * Math.PI); c.w = clamp(c.w + (speed > 0.3 ? -1 : 1) * dt * 3.5, 0, 1);
+  if (c.wf) c.wf.rotation.x -= d / 0.348; if (c.wr) c.wr.rotation.x -= d / 0.348;
+  const w = c.w * c.w * (3 - 2 * c.w); let dp = c.stopPhase - c.phi; dp -= Math.round(dp / (2 * Math.PI)) * 2 * Math.PI; const ph = c.phi + dp * w;
+  if (c.crank) c.crank.rotation.x = -ph; if (c.pl) c.pl.rotation.x = ph; if (c.pr) c.pr.rotation.x = ph;
+  if (c.ride) { c.ride.time = c.phi / (2 * Math.PI) * c.ride.getClip().duration; c.ride.setEffectiveWeight(1 - w); } if (c.stop) c.stop.setEffectiveWeight(w);
+  c.lean.rotation.z = c.stopLean * w; c.mix.update(0);
+}
 if (T.GLTFLoader && !/[?&]classic\b/.test(location.search)) new T.GLTFLoader().load('models/scaffold.json', gl => { // scaffold bridge, modelled in Blender
   const sc = gl.scene.getObjectByName('Scaffold'); if (!sc) return; sc.position.set(0, 0, 0);
   sc.traverse(q => { if (!q.isMesh) return; const mt = q.material, n = mt.name; q.castShadow = !/Net|Tape|Light|Amber/.test(n); q.receiveShadow = n !== 'Net';
@@ -2097,10 +2153,12 @@ function update(dt) {
         if (e.stopT > 0) { e.stopT -= dt; if (e.stopT <= 0 && Math.random() < 0.35) { e.vx = -e.vx; e.dir = -e.dir; e.mesh.rotation.y += Math.PI; } }
         else { const nx = e.x + e.vx * dt; if (e.stopX !== null && !e.stopped && (e.stopX - e.x) * (e.stopX - nx) <= 0) { e.stopped = true; e.stopT = rnd(0.9, 2.2); e.x = e.stopX; tone(1500, 0.08, 'triangle', 0.05); } else e.x = nx; }
         e.mesh.position.x = e.x; }
-      pose(e.mesh.userData.rider, e.go && !(e.stopT > 0) ? S.t * 9 + e.ph : e.ph, {ride:true});
+      if (e.mesh.userData.cyc) cycPose(e.mesh.userData.cyc, e.go && !(e.stopT > 0) && Math.abs(e.x) < 9.5 ? Math.abs(e.vx) : 0, dt);
+      else pose(e.mesh.userData.rider, e.go && !(e.stopT > 0) ? S.t * 9 + e.ph : e.ph, {ride:true});
     } else if (e.type === 'car' && e.drive) {
       if (!e.honk && e.z > -48) { e.honk = true; tone(330, 0.16, 'square', 0.05); setTimeout(() => tone(392, 0.24, 'square', 0.05), 190); }
       const wait = roam(e, dt, 'car'); e.cv = lerp(e.cv === undefined ? e.vs : e.cv, wait ? 0 : e.vs, clamp(dt * 3, 0, 1)); e.z += e.cv * dt; e.mesh.rotation.y = clamp(Math.atan2(e.lv || 0, Math.max(e.cv, 1)), -0.5, 0.5);
+      const wh = e.mesh.userData.wheels; if (wh) for (const w of wh) w.rotation.x -= e.cv * dt / wh.r; // roll forward (+z) inside the half-turned model
     } else if (e.type === 'token') e.mesh.rotation.y += dt * 4;
     else if (e.type === 'puck' || e.type === 'coffee') { e.mesh.position.y = e.y + Math.sin(S.t * 4 + e.ph) * 0.12; e.mesh.rotation.y += dt * 2; }
     e.z += dz; e.fr = S.fr; e.mesh.position.z = e.z;
