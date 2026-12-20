@@ -301,12 +301,18 @@ if (renderer.capabilities.isWebGL2 && renderer.extensions.get('EXT_color_buffer_
 if (!composer) { renderer.outputEncoding = T.sRGBEncoding; renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.92; }
 const shadows = o => o.traverse(m => { if (m.isMesh && m.material.isMeshStandardMaterial && !m.material.alphaTest) m.castShadow = true; });
 
+// puddle reflections: the street rendered from a camera mirrored under the road, at half the screen size (a third on phones)
+const reflRT = composer ? new T.WebGLMultisampleRenderTarget(4, 4, {type:T.HalfFloatType, format:T.RGBAFormat, minFilter:T.LinearFilter, magFilter:T.LinearFilter}) // anti-aliased, so lights keep clean edges
+  : new T.WebGLRenderTarget(4, 4, {minFilter:T.LinearFilter, magFilter:T.LinearFilter});
+const reflCam = new T.PerspectiveCamera(), reflMat = new T.Matrix4(), reflClip = [new T.Plane(new T.Vector3(0, 1, 0), -0.02)], reflBias = new T.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
+let reflEvery = 1, reflN = 0, reflDiv = COARSE ? 3 : 2;
 let pxCap = 2, lampsOn = true;
 function resize() {
   const st = $('stage'), w = st.clientWidth, h = st.clientHeight; if (!w || !h) return;
   renderer.setPixelRatio(Math.min(pxCap, window.devicePixelRatio || 1));
   renderer.setSize(w, h, false);
   if (composer) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h); }
+  { const pr = renderer.getPixelRatio(); reflRT.setSize(Math.max(32, Math.round(w * pr / reflDiv)), Math.max(32, Math.round(h * pr / reflDiv))); }
   camera.aspect = w / h; camera.fov = w / h < 0.8 ? 84 : w / h < 1.25 ? 72 : 62; camera.updateProjectionMatrix();
 }
 addEventListener('resize', resize);
@@ -407,7 +413,7 @@ const skyMat = new T.ShaderMaterial({side:T.BackSide, fog:false, depthWrite:fals
       #include <tonemapping_fragment>
       #include <encodings_fragment>
     }`});
-scene.add(new T.Mesh(new T.SphereGeometry(1000, 32, 20), skyMat));
+const skyDome = new T.Mesh(new T.SphereGeometry(1000, 32, 20), skyMat); scene.add(skyDome);
 (() => { // a rough night street, blurred into the reflection and ambient light every surface picks up
   const es = new T.Scene(), pm = new T.PMREMGenerator(renderer);
   const e = (r, g, b, x, y, z, sx, sy, sz) => { const m = new T.Mesh(new T.BoxGeometry(1, 1, 1), new T.MeshBasicMaterial({color:new T.Color(r, g, b), side:T.DoubleSide})); m.position.set(x, y, z); m.scale.set(sx, sy, sz); es.add(m); };
@@ -547,15 +553,25 @@ function updateTower(t, haze) {
 
 /* ---------- road ---------- */
 const RXp = k => (8 + k) * 32;
-const PUDDLES = []; for (let i = 0; i < 9; i++) PUDDLES.push([118 + hh(i * 3.3) * 270, hh(i * 7.9) * 512, 14 + hh(i * 2.1) * 30, 9 + hh(i * 4.7) * 18, hh(i) * 3]);
+const PUDDLES = []; for (let i = 0; i < 9; i++) PUDDLES.push([(8 + [-2.4, 0, 2.4, -2.4, 0, 2.4, -3.9, 4.15, 0][i] + (hh(i * 3.3) - 0.5) * 0.7) * 32, (i + 0.5 + (hh(i * 7.9) - 0.5) * 0.6) * 512 / 9, 14 + hh(i * 2.1) * 26, 9 + hh(i * 4.7) * 16, hh(i) * 3]); // spread over all three lanes and the gutters
 for (const q of PUDDLES) { // keep each puddle clear of the streetcar strip's edges, where districts without a line resample the road and would slice it in half
-  const ex = Math.hypot(q[2] * Math.cos(q[4]), q[3] * Math.sin(q[4])) + 3, lo = 102 + ex, hi = 410 - ex;
+  const ex = Math.hypot(q[2] * Math.cos(q[4]), q[3] * Math.sin(q[4])) * 1.2 + 3, lo = 102 + ex, hi = 410 - ex;
   const bad = [[219.2 - ex, 219.2 + ex], [292.8 - ex, 297.2 + ex], [370.8 - ex, 370.8 + ex]].reduce((m, b) => m.length && b[0] <= m[m.length - 1][1] ? (m[m.length - 1][1] = Math.max(m[m.length - 1][1], b[1]), m) : (m.push(b), m), []);
   let x = Math.min(hi, Math.max(lo, q[0])); for (const [l, r] of bad) if (x > l && x < r) x = x - l < r - x && l >= lo ? l : r <= hi ? r : l;
   q[0] = x; }
-const paintPuddles = (g, fill, a) => { g.fillStyle = fill; g.globalAlpha = a; // feathered: six stacked ellipses, so a puddle fades into the asphalt instead of ending in a hard rim
-  for (const q of PUDDLES) for (let k = 5; k >= 0; k--) { const f = 1 + k * 0.1; g.beginPath(); g.ellipse(q[0], q[1], q[2] * f, q[3] * f, q[4], 0, 7); g.fill(); }
-  g.globalAlpha = 1; };
+const BLOBS = []; PUDDLES.forEach((q, i) => { // each puddle is a core plus four lobes; summed as soft fields they merge into one ragged outline
+  const c = Math.cos(q[4]), sn = Math.sin(q[4]), put = (u, w, a, b) => BLOBS.push([q[0] + u * c - w * sn, q[1] + u * sn + w * c, a, b, q[4]]);
+  put(0, 0, q[2] * 0.78, q[3] * 0.78);
+  for (let k = 0; k < 4; k++) { const t = k * 1.571 + (hh(i * 5.1 + k) - 0.5) * 1.1, d = 0.38 + hh(i * 2.7 + k * 1.9) * 0.2, r = 0.36 + hh(i * 8.3 + k) * 0.2;
+    put(Math.cos(t) * q[2] * d, Math.sin(t) * q[3] * d, q[2] * r + 4, q[3] * r + 4); } });
+const paintPuddles = (g, rgb, a) => { // soft-edged blobs (full to 0.7 of the radius, half at the rim, gone by 1.45) added into a mask, repeated across the tile seam
+  const cv = document.createElement('canvas'); cv.width = cv.height = 512; const h = cv.getContext('2d'); h.globalCompositeOperation = 'lighter';
+  for (const q of BLOBS) for (const dy of [-512, 0, 512]) { const R = Math.max(q[2], q[3]) * 1.45; if (q[1] + dy + R < 0 || q[1] + dy - R > 512) continue;
+    h.save(); h.translate(q[0], q[1] + dy); h.rotate(q[4]); h.scale(q[2], q[3]);
+    const gr = h.createRadialGradient(0, 0, 0, 0, 0, 1.45), c = k => 'rgba(255,255,255,' + k + ')';
+    gr.addColorStop(0, c(1)); gr.addColorStop(0.48, c(1)); gr.addColorStop(0.69, c(0.5)); gr.addColorStop(1, c(0)); h.fillStyle = gr; h.beginPath(); h.arc(0, 0, 1.45, 0, 7); h.fill(); h.restore(); }
+  h.globalCompositeOperation = 'source-in'; h.fillStyle = 'rgb(' + rgb + ')'; h.fillRect(0, 0, 512, 512);
+  g.save(); g.globalAlpha = a; g.drawImage(cv, 0, 0); g.restore(); };
 const roadTex = canvasTex(512, 512, (g) => {
   const m = 32; // px per metre, 16 m square tile
   g.fillStyle = '#1b1f29'; g.fillRect(0, 0, 512, 512);
@@ -571,17 +587,18 @@ const roadTex = canvasTex(512, 512, (g) => {
   for (let i = 0; i < 150; i++) { g.fillStyle = ['#a8571c', '#c08a24', '#7a3a16', '#b0461c'][i % 4]; const e = hh(i * 2.9) > 0.5 ? RXp(-4.5) + hh(i * 3.3) * 34 : RXp(4.5) - hh(i * 3.3) * 34; g.fillRect(e, hh(i * 7.1) * 512, 4, 3); }  // November leaves in the gutter
   g.fillStyle = '#171b24'; g.fillRect(150, 300, 70, 46); g.fillRect(330, 90, 54, 80);       // tar patches
   g.fillStyle = '#2a2f3a'; g.beginPath(); g.arc(352, 400, 12, 0, 7); g.fill(); g.strokeStyle = '#14171e'; g.beginPath(); g.arc(352, 400, 9, 0, 7); g.stroke(); // manhole
-  paintPuddles(g, '#000', 0.1);
+  paintPuddles(g, '4,6,10', 0.42); // standing water darkens the asphalt under it
   g.fillStyle = '#3a3d46'; g.fillRect(0, 0, 3.2 * m, 512); g.fillRect(512 - 3.2 * m, 0, 3.2 * m, 512); // sidewalks
   g.fillStyle = '#2c2f38'; for (let y = 0; y < 512; y += 64) { g.fillRect(0, y, 3.2 * m, 2); g.fillRect(512 - 3.2 * m, y, 3.2 * m, 2); }
   g.fillStyle = '#62666e'; g.fillRect(3.2 * m - 5, 0, 5, 512); g.fillRect(512 - 3.2 * m, 0, 5, 512);
 });
 roadTex.wrapT = T.RepeatWrapping; roadTex.repeat.set(1, 26);
 const RX = k => (8 + k) * 32;
-const wetTex = canvasTex(512, 512, (g) => { // green = roughness, blue = metalness
+const wetTex = canvasTex(512, 512, (g) => { // red = puddle water, green = roughness, blue = metalness
   g.fillStyle = 'rgb(0,178,0)'; g.fillRect(0, 0, 512, 512);
   for (let i = 0; i < 2600; i++) { g.fillStyle = 'rgb(0,' + Math.floor(130 + hh(i * 1.7) * 90) + ',0)'; g.fillRect(hh(i * 3.1) * 512, hh(i * 7.7) * 512, 4, 3); }
   g.fillStyle = 'rgb(0,150,0)'; g.fillRect(RX(-1.15), 0, 2.3 * 32, 512);
+  g.globalCompositeOperation = 'lighter'; paintPuddles(g, '255,0,0', 1); g.globalCompositeOperation = 'source-over'; // red = standing water
   g.fillStyle = 'rgb(0,60,235)'; for (const k of [-0.7475, 0.7475]) g.fillRect(RX(k) - 2, 0, 4, 512);
   g.fillStyle = 'rgb(0,215,0)'; g.fillRect(0, 0, 102, 512); g.fillRect(410, 0, 102, 512);
 }, true);
@@ -597,36 +614,162 @@ const roadNormal = normalFrom(512, 512, (g) => {
 for (const t of [wetTex, roadNormal]) t.wrapT = T.RepeatWrapping;
 const road = new T.Mesh(new T.PlaneGeometry(16, 416), new T.MeshStandardMaterial({map:roadTex, roughnessMap:wetTex, metalnessMap:wetTex, normalMap:roadNormal, color:new T.Color(0.62, 0.64, 0.7), normalScale:new T.Vector2(0.9, 0.9), roughness:1, metalness:1, envMapIntensity:1.2}));
 road.receiveShadow = true;
-const roadU = {uRoadDist:{value:0}, uNoTram:{value:NO_TRAM_MASK}, uDetOn:{value:0}, uDet:{value:null}, uNorA:{value:null}, uNorP:{value:null}};
+const WATER_GLSL = `uniform sampler2D uRefl; uniform float uReflOn, uTime; uniform vec4 uRip[${16}]; varying vec4 vRefl;
+float rh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float wn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(rh(i), rh(i + vec2(1.0, 0.0)), f.x), mix(rh(i + vec2(0.0, 1.0)), rh(i + vec2(1.0, 1.0)), f.x), f.y); }
+vec2 ring(vec2 d, float r, float k, float w) { float l = max(length(d), 1e-4), x = l - r; return d / l * cos(x * k) * exp(-x * x / (w * w)); } // slope of a travelling ripple
+vec2 splashRipples(vec2 p) { vec2 g = vec2(0.0);
+  for (int i = 0; i < ${16}; i++) { vec4 R = uRip[i]; float a = uTime - R.z; if (a < 0.0 || a > 1.5) continue;
+    vec2 d = p - R.xy; float f = 1.0 - a / 1.5, r = 0.04 + a * (0.42 + 0.2 * R.w);
+    g += (ring(d, r, 62.0, 0.05 + a * 0.06) + ring(d, r * 0.6, 75.0, 0.04 + a * 0.04) * 0.55 * f) * f * f * R.w; }
+  return g * 0.75; }
+vec2 rainRipples(vec2 p, float t) { vec2 g = vec2(0.0); // rain drops landing in the puddle: a random ring per 32 cm cell
+  for (int L = 0; L < 2; L++) { vec2 q = p / 0.32 + float(L) * vec2(0.37, 0.61), c0 = floor(q);
+    for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { vec2 c = c0 + vec2(float(i), float(j)); float ph = fract(t * 0.75 + rh(c + float(L) * 7.3));
+      g += ring(q - c - 0.25 - 0.5 * vec2(rh(c + 3.1), rh(c + 5.7)), ph * 0.42, 40.0, 0.06) * (1.0 - ph) * (1.0 - ph); } }
+  return g * 0.35; }
+`;
+const RIPN = 16, ripU = Array.from({length:RIPN}, () => new T.Vector4(0, 0, -99, 0)); // splash ripples: road x, road metres, start time, strength
+const roadU = {uRoadDist:{value:0}, uNoTram:{value:NO_TRAM_MASK}, uDetOn:{value:0}, uDet:{value:null}, uNorA:{value:null}, uNorP:{value:null},
+  uRefl:{value:reflRT.texture}, uReflMat:{value:reflMat}, uReflOn:{value:/[?&]noreflect\b/.test(location.search) ? 0 : 1}, uRip:{value:ripU}, uTime:{value:0}};
 { // scanned asphalt and concrete paving (Poly Haven, CC0) layered over the painted street, tiled in metres so it scrolls with the road
   const flat = new T.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1); flat.needsUpdate = true; roadU.uDet.value = roadU.uNorA.value = roadU.uNorP.value = flat;
   if (!/[?&]classic\b/.test(location.search)) { let n = 0; const ld = new T.TextureLoader(), an = renderer.capabilities.getMaxAnisotropy();
     for (const [u, f] of [['uDet', 'street-detail'], ['uNorA', 'street-asphalt-nor'], ['uNorP', 'street-pavement-nor']]) ld.load('img/' + f + '.jpg', t => { t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = an; roadU[u].value = t; if (++n === 3) roadU.uDetOn.value = 1; }); } }
 road.material.onBeforeCompile = sh => {
   Object.assign(sh.uniforms, roadU);
-  sh.vertexShader = 'varying float vRoadZ;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vRoadZ = (modelMatrix * vec4(transformed, 1.0)).z;');
+  sh.vertexShader = 'varying float vRoadZ; varying vec4 vRefl; uniform mat4 uReflMat;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n { vec4 wp = modelMatrix * vec4(transformed, 1.0); vRoadZ = wp.z; vRefl = uReflMat * wp; }');
   const R = c => T.ShaderChunk[c].replace(/vUv/g, 'vUvR');
-  sh.fragmentShader = 'varying float vRoadZ; uniform float uRoadDist; uniform float uNoTram; uniform float uDetOn; uniform sampler2D uDet, uNorA, uNorP;\n' + sh.fragmentShader
+  sh.fragmentShader = 'varying float vRoadZ; uniform float uRoadDist; uniform float uNoTram; uniform float uDetOn; uniform sampler2D uDet, uNorA, uNorP;\n' + WATER_GLSL + sh.fragmentShader
     .replace('#include <map_fragment>', `vec2 vUvR = vUv; { float di = mod(floor((uRoadDist - vRoadZ) / ${DLEN}.0), ${NDIST}.0); float nt = mod(floor(uNoTram / pow(2.0, di) + 0.001), 2.0);
       if (nt > 0.5 && abs(fract(vUv.x) - 0.5) < 0.0718) vUvR.x += 0.1525; }\n` + R('map_fragment') + `
     { vec2 wm = vUv * 16.0; float sd = step(0.3, abs(vUv.x - 0.5)); // metres; sd = 1 on the sidewalks
       float m = mix(texture2D(uDet, wm / 3.0).r, texture2D(uDet, wm / 2.0).g, sd);
       diffuseColor.rgb *= mix(1.0, 0.1 + m * 1.8, uDetOn); }\n`)
-        .replace('#include <roughnessmap_fragment>', R('roughnessmap_fragment')).replace('#include <metalnessmap_fragment>', R('metalnessmap_fragment')).replace('#include <normal_fragment_maps>', R('normal_fragment_maps').replace('mapN.xy *= normalScale;', `mapN.xy *= normalScale;
-      { vec2 wm = vUv * 16.0; float sd = step(0.3, abs(vUv.x - 0.5)); vec3 dn = mix(texture2D(uNorA, wm / 3.0).xyz, texture2D(uNorP, wm / 2.0).xyz, sd) * 2.0 - 1.0; mapN.xy += dn.xy * uDetOn * mix(1.6, 2.2, sd) * smoothstep(0.12, 0.45, roughnessFactor); } // the polished rails stay smooth`));
+        .replace('#include <roughnessmap_fragment>', R('roughnessmap_fragment') + `
+    vec2 wq = vec2(vUv.x * 16.0 - 8.0, vUv.y * 16.0); // road metres
+    float water = smoothstep(0.3, 0.62, texture2D(roughnessMap, vUvR).r + (wn(wq * 2.2) * 0.65 + wn(wq * 6.5) * 0.35 - 0.5) * 0.36); vec2 rg = vec2(0.0); // standing water, its rim frayed by noise, and the slope of its ripples
+    float fw = length(fwidth(wq)); // metres per pixel: ripples finer than the pixel grid would only sparkle, so they fade out with distance
+    if (water > 0.002) rg = (splashRipples(wq) * clamp(1.6 - fw * 22.0, 0.0, 1.0) + rainRipples(wq, uTime) * 0.7 * clamp(1.5 - fw * 45.0, 0.0, 1.0)) * water;`)
+    .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+    if (water > 0.002) { float cv = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), fr = 0.02 + 0.98 * pow(1.0 - cv, 5.0);
+      vec2 ru = vRefl.xy / vRefl.w + (normal.xy - normalize(vNormal).xy) * 0.09, bt = vec2(0.0016, 0.0028); // the street, mirrored and rippled, softened a touch by the rain
+      vec3 mir = texture2D(uRefl, ru).rgb * 0.4 + (texture2D(uRefl, ru + bt).rgb + texture2D(uRefl, ru - bt).rgb + texture2D(uRefl, ru + vec2(bt.x, -bt.y)).rgb + texture2D(uRefl, ru - vec2(bt.x, -bt.y)).rgb) * 0.15;
+      mir *= 1.2 / (1.0 + max(max(mir.r, mir.g), mir.b)); // bright windows and canopies rolled off by their brightest channel: a lit shop stays orange and keeps its shape instead of flattening to a white slab
+      reflectedLight.directDiffuse *= 1.0 - 0.55 * water; reflectedLight.indirectDiffuse *= 1.0 - 0.55 * water; reflectedLight.directSpecular *= 1.0 - water;
+      reflectedLight.indirectSpecular = mix(reflectedLight.indirectSpecular, mir * clamp(fr * 1.6 + 0.18, 0.0, 1.0), smoothstep(0.0, 0.7, water) * water * uReflOn); }`).replace('#include <metalnessmap_fragment>', R('metalnessmap_fragment')).replace('#include <normal_fragment_maps>', R('normal_fragment_maps').replace('mapN.xy *= normalScale;', `mapN.xy *= normalScale;
+      { vec2 wm = vUv * 16.0; float sd = step(0.3, abs(vUv.x - 0.5)); vec3 dn = mix(texture2D(uNorA, wm / 3.0).xyz, texture2D(uNorP, wm / 2.0).xyz, sd) * 2.0 - 1.0; mapN.xy += dn.xy * uDetOn * mix(1.6, 2.2, sd) * smoothstep(0.12, 0.45, roughnessFactor); } // the polished rails stay smooth`) + `
+    normal = normalize(mix(normal, normalize(vNormal), water * 0.92) + (viewMatrix * vec4(-rg.x, 0.0, rg.y, 0.0)).xyz); // water lies flat, then ripples`);
 };
 function inPuddle(x, z) { // is this spot on the road inside one of the painted puddles, given how far the road has scrolled?
-  const px = (x + 8) * 32, v = (20 - z) / 16 + roadTex.offset.y, py = (1 - (v - Math.floor(v))) * 512;
-  for (const q of PUDDLES) { let dx = px - q[0], dy = py - q[1]; if (dy > 256) dy -= 512; if (dy < -256) dy += 512;
+  let px = (x + 8) * 32; const v = (20 - z) / 16 + roadTex.offset.y, py = (1 - (v - Math.floor(v))) * 512;
+  if (Math.abs(x) < 1.15 && DISTRICTS[dIndex(S.dist - z)].noTram) px += 0.1525 * 512; // no streetcar line here: the centre strip shows the right lane's road, puddles included
+  for (const q of BLOBS) { let dx = px - q[0], dy = py - q[1]; if (dy > 256) dy -= 512; if (dy < -256) dy += 512;
     const c = Math.cos(q[4]), sn = Math.sin(q[4]), u = dx * c + dy * sn, w = -dx * sn + dy * c; if (u * u / (q[2] * q[2]) + w * w / (q[3] * q[3]) < 1) return true; }
   return false;
 }
-const ripples = [], rippleGeo = new T.RingGeometry(0.82, 1, 28);
-function splash(x, z) {
-  for (let k = 0; k < 9; k++) { const m = new T.Mesh(SPH, emit(0xc4d6f2, 1.3)), sz = rnd(0.02, 0.05); m.scale.set(sz, sz * 1.6, sz); m.position.set(x + rnd(-0.15, 0.15), 0.05, z + rnd(-0.15, 0.15)); scene.add(m);
-    parts.push({m, vx:rnd(-1.6, 1.6), vy:rnd(1.6, 3.8), vz:rnd(-1.2, 1.2) + S.speed * 0.25, life:rnd(0.3, 0.55)}); }
-  const r = new T.Mesh(rippleGeo, new T.MeshBasicMaterial({color:C(0xc4d6f2, 1.2), transparent:true, opacity:0.7, depthWrite:false})); r.rotation.x = -Math.PI / 2; r.position.set(x, 0.035, z); scene.add(r); ripples.push({m:r, t:0});
-  tone(rnd(700, 1100), 0.07, 'triangle', 0.018, 260);
+/* puddle splashes, built like a game-engine water splash: a crown sheet that rises and tears apart, velocity-stretched droplets and fine
+   spray that fall back and ripple the puddle where they land, the main ripple written into the road shader, and a filtered-noise slap */
+let ripBig = 0, ripSmall = 0;
+function addRipple(x, z, amp) { ripU[amp >= 0.5 ? (ripBig = (ripBig + 1) % 6) : 6 + (ripSmall = (ripSmall + 1) % 10)].set(x, 20 - z + 16 * roadTex.offset.y, S.t, amp); }
+const WATER_VS = `uniform float uR, uH, uSeed; varying vec3 vW, vN; varying float vH, vA;
+#include <fog_pars_vertex>
+void main() { vec3 p = position, n = normal; vH = 0.0; vA = 0.0;
+#ifdef CROWN
+  float h = p.y; vec2 dr = normalize(p.xz + 1e-5); float ang = atan(dr.y, dr.x); vA = ang; vH = h;
+  float fing = pow(0.5 + 0.5 * sin(ang * 15.0 + uSeed * 6.3 + 1.6 * sin(ang * 4.0 + uSeed)), 12.0); // thin ligaments pulled up from the rim
+  float back = 1.0 + 0.3 * dr.y, wob = 1.0 + 0.06 * sin(ang * 7.0 + uSeed * 3.0), rad = uR * wob * back * (1.0 + 0.22 * h + 0.45 * h * h * h); // leans out, thrown back off the heel
+  p = vec3(dr.x * rad, uH * back * h * (1.0 + 0.4 * fing * smoothstep(0.75, 1.0, h)), dr.y * rad); n = normalize(vec3(dr.x * uH, -uR * (0.22 + 1.35 * h * h), dr.y * uH));
+#endif
+  vec4 wp = vec4(p, 1.0);
+#ifdef USE_INSTANCING
+  wp = instanceMatrix * wp; n = mat3(instanceMatrix) * n;
+#endif
+  wp = modelMatrix * wp; vW = wp.xyz; vN = normalize(mat3(modelMatrix) * n);
+  vec4 mvPosition = viewMatrix * wp; gl_Position = projectionMatrix * mvPosition;
+#include <fog_vertex>
+}`;
+const WATER_FS = `uniform float uFade, uBreak, uSeed, uOpa; uniform vec3 uSky, uLamp; varying vec3 vW, vN; varying float vH, vA;
+#include <fog_pars_fragment>
+void main() { float edge = 1.0;
+#ifdef CROWN
+  vec2 nq = vec2(vA * 2.6 + uSeed, vH * 2.2 - uSeed * 0.7), ni = floor(nq), nf = fract(nq); nf = nf * nf * (3.0 - 2.0 * nf);
+  #define NH(o) fract(sin(dot(ni + o, vec2(127.1, 311.7))) * 43758.5453)
+  float holes = mix(mix(NH(vec2(0, 0)), NH(vec2(1, 0)), nf.x), mix(NH(vec2(0, 1)), NH(vec2(1, 1)), nf.x), nf.y); // the thinning sheet tears open in smooth holes
+  if (holes < uBreak * (0.55 + 0.45 * vH)) discard;
+  edge = (smoothstep(0.0, 0.3, vH) * 0.8 + 0.2) * (1.0 + 0.8 * smoothstep(0.82, 0.97, vH)) * smoothstep(0.0, 0.08, holes - uBreak * (0.55 + 0.45 * vH)); // thin where it leaves the puddle, a rolled lip on top
+#endif
+  float lip = 0.0;
+#ifdef CROWN
+  lip = smoothstep(0.82, 0.97, vH) * 0.6;
+#endif
+  vec3 V = normalize(cameraPosition - vW), N = normalize(vN); if (dot(N, V) < 0.0) N = -N;
+  float c = clamp(dot(N, V), 0.0, 1.0), fr = 0.03 + 0.97 * pow(1.0 - c, 4.0); vec3 R = reflect(-V, N);
+  float glint = pow(max(dot(R, normalize(vec3(0.15, 0.85, -0.5))), 0.0), 24.0) + 0.5 * pow(max(dot(R, normalize(vec3(-0.6, 0.5, 0.4))), 0.0), 40.0);
+  vec3 sky = uSky * (0.55 + 0.45 * smoothstep(-0.3, 0.7, R.y)); // aerated water scatters the street light; lamps glint off it
+#ifdef CROWN
+  vec3 col = sky * (0.45 + fr * 1.2 + lip * 0.7) + uLamp * glint; float a = uOpa + fr * 0.8;
+#else
+  vec3 col = sky * (1.05 - 0.55 * fr) + uLamp * glint; float a = uOpa + 0.25 * (1.0 - fr); // a drop is a lens: bright through the middle, dark at the rim
+#endif
+  gl_FragColor = vec4(col, clamp(a, 0.0, 0.95) * uFade * edge);
+#include <tonemapping_fragment>
+#include <encodings_fragment>
+#include <fog_fragment>
+}`;
+const waterMat = crown => new T.ShaderMaterial({vertexShader:WATER_VS, fragmentShader:WATER_FS, defines:crown ? {CROWN:''} : {}, transparent:true, depthWrite:false, side:T.DoubleSide, fog:true,
+  uniforms:T.UniformsUtils.merge([T.UniformsLib.fog, {uR:{value:0.1}, uH:{value:0.1}, uSeed:{value:0}, uFade:{value:1}, uBreak:{value:0}, uOpa:{value:crown ? 0.14 : 0.55}, uSky:{value:C(0x8a8f98)}, uLamp:{value:C(0xffe2bc, 3.5)}}])});
+const crownGeo = new T.CylinderGeometry(1, 1, 1, 48, 8, true).translate(0, 0.5, 0);
+const crowns = []; for (let i = 0; i < 4; i++) { const m = new T.Mesh(crownGeo, waterMat(true)); m.visible = false; m.frustumCulled = false; scene.add(m); crowns.push({m, t:9, k:1}); }
+const DROPS = 360, drops = [], dropMesh = new T.InstancedMesh(new T.IcosahedronGeometry(1, 1), waterMat(false), DROPS);
+dropMesh.count = 0; dropMesh.frustumCulled = false; scene.add(dropMesh);
+const _dm = new T.Matrix4(), _dq = new T.Quaternion(), _ds = new T.Vector3(), _dd = new T.Vector3(), _up = new T.Vector3(0, 1, 0);
+function footSplash(x, z, k, slide) { // k = how hard the foot hits; slide = a sliding body throws a low sheet forward and sideways
+  footSplash.n = (footSplash.n || 0) + 1;
+  const c = crowns.find(q => q.t > 0.45) || crowns.reduce((a, b) => (a.t > b.t ? a : b)); c.t = 0; c.k = k; c.m.visible = true; c.m.position.set(x, 0.004, z);
+  c.m.material.uniforms.uSeed.value = Math.random() * 10;
+  const add = (n, s0, s1, h0, h1, v0, v1) => { for (let i = 0; i < n && drops.length < DROPS; i++) { const a = Math.random() * 6.283, hs = rnd(h0, h1) * k, ca = Math.cos(a), sa = Math.sin(a);
+    drops.push({p:new T.Vector3(x + ca * 0.08, 0.03, z + sa * 0.08), v:new T.Vector3(ca * hs * (slide ? 1.6 : 1), rnd(v0, v1) * Math.sqrt(k) * (slide ? 0.6 : 1), sa * hs + S.speed * S.slow * (slide ? 0.75 : 0.92) + (slide ? -1.2 : 0.5)), s:rnd(s0, s1), life:1.2}); } };
+  add(Math.round(20 * k), 0.013, 0.028, 0.4, 1.6, 1.4, 3.1);   // drops thrown off the crown rim
+  add(Math.round(30 * k), 0.005, 0.011, 1.0, 2.8, 0.7, 2.3);   // fine spray
+  addRipple(x, z, Math.min(1.4, k)); splashSound(k);
+}
+let noiseBuf = null;
+function splashSound(k) {
+  if (S.muted || !ac) return;
+  if (!noiseBuf) { noiseBuf = ac.createBuffer(1, Math.floor(ac.sampleRate * 0.4), ac.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+  const n = ac.currentTime, src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); src.buffer = noiseBuf;
+  f.type = 'bandpass'; f.Q.value = 0.8; f.frequency.setValueAtTime(rnd(1500, 2300), n); f.frequency.exponentialRampToValueAtTime(650, n + 0.2);
+  g.gain.setValueAtTime(0.0001, n); g.gain.exponentialRampToValueAtTime(0.045 * k, n + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, n + 0.22);
+  src.connect(f).connect(g).connect(ac.destination); src.start(n, Math.random() * 0.1); src.stop(n + 0.24);
+  tone(rnd(150, 210), 0.08, 'sine', 0.02 * k, 80); // the low slap of the sole
+}
+function stepSplash(dt, dz) {
+  for (const c of crowns) { if (!c.m.visible) continue; c.t += dt; c.m.position.z += dz; const t = c.t, u = c.m.material.uniforms;
+    u.uR.value = (0.045 + 0.13 * (1 - Math.exp(-t * 12))) * c.k; u.uH.value = 0.16 * c.k * Math.pow(Math.max(0, Math.sin(Math.min(1, t / 0.36) * Math.PI)), 0.6);
+    u.uBreak.value = clamp((t - 0.05) / 0.3, 0, 1); u.uFade.value = 1 - clamp((t - 0.24) / 0.16, 0, 1); if (t > 0.42) c.m.visible = false; }
+  let n = 0;
+  for (let i = 0; i < drops.length; i++) { const d = drops[i]; d.v.y -= 9.8 * dt; d.v.x *= 1 - 0.8 * dt; d.p.addScaledVector(d.v, dt); d.life -= dt;
+    if (d.p.y < 0) { if (d.s > 0.011 && inPuddle(d.p.x, d.p.z)) addRipple(d.p.x, d.p.z, 0.22 * d.s / 0.02); d.life = 0; }
+    if (d.life <= 0) continue; drops[n++] = d;
+    const sp = d.v.length(); _dq.setFromUnitVectors(_up, _dd.copy(d.v).divideScalar(sp || 1)); const f = Math.min(1, d.life * 6);
+    _ds.set(d.s * f, (d.s + sp * 0.008) * f, d.s * f); dropMesh.setMatrixAt(n - 1, _dm.compose(d.p, _dq, _ds)); } // stretched along the velocity, like motion blur
+  drops.length = n; dropMesh.count = n; dropMesh.instanceMatrix.needsUpdate = true;
+}
+function clearSplash() { drops.length = 0; dropMesh.count = 0; for (const c of crowns) { c.m.visible = false; c.t = 9; } for (const r of ripU) r.z = -99; }
+function renderReflection() { // mirror the camera through the road plane and render everything above it
+  if (!roadU.uReflOn.value || (++reflN % reflEvery)) return;
+  camera.getWorldDirection(_dd); reflCam.position.set(camera.position.x, -camera.position.y, camera.position.z); reflCam.up.set(0, 1, 0);
+  reflCam.lookAt(camera.position.x + _dd.x, -camera.position.y - _dd.y, camera.position.z + _dd.z);
+  if (reflCam.fov !== camera.fov || reflCam.aspect !== camera.aspect) { reflCam.fov = camera.fov; reflCam.aspect = camera.aspect; reflCam.near = 0.1; reflCam.far = 85; reflCam.updateProjectionMatrix(); } // fog swallows the far street in a puddle anyway
+  reflCam.updateMatrixWorld();
+  reflMat.copy(reflBias).multiply(reflCam.projectionMatrix).multiply(reflCam.matrixWorldInverse);
+  const au = renderer.shadowMap.autoUpdate, low = clutter.map(q => q.g).concat(vents.map(v => v.g)), was = low.map(g => g.visible); // kerbside bags and steam barely show in a puddle: skip them
+  road.visible = false; for (const g of low) g.visible = false; renderer.shadowMap.autoUpdate = false; renderer.clippingPlanes = reflClip;
+  skyDome.scale.setScalar(0.08); skyDome.position.copy(reflCam.position); skyDome.renderOrder = -1; // the sky, shrunk inside the mirror camera's short range and drawn first
+  renderer.setRenderTarget(reflRT); renderer.clear(); renderer.render(scene, reflCam); renderer.setRenderTarget(null);
+  skyDome.scale.setScalar(1); skyDome.position.set(0, 0, 0); skyDome.renderOrder = 0;
+  renderer.clippingPlanes = []; renderer.shadowMap.autoUpdate = au; road.visible = true; low.forEach((g, i) => { g.visible = was[i]; });
 }
 for (const s of [-1, 1]) box(scene, 0.3, 0.16, 416, 0x6a6e78, s * 4.95, 0.08, -188);
 road.rotation.x = -Math.PI / 2; road.position.set(0, 0, -188); scene.add(road);
@@ -1563,7 +1706,7 @@ if (T.GLTFLoader && !/[?&]classic\b/.test(location.search)) new T.GLTFLoader().l
     act.ShotU.setEffectiveWeight(0); act.ShotL.enabled = false; act.RunL.setEffectiveWeight(1); act.RunU.setEffectiveWeight(1); act.RunL.time = act.RunU.time = 0; mix.update(0); player.updateMatrixWorld(true);
     const carry = grip(new T.Vector3(-0.35, -0.75, -0.55), new T.Vector3(-1, 0, 0)); act.RunL.setEffectiveWeight(0); act.RunU.setEffectiveWeight(0);
     st.parent.remove(st); hand.add(st); st.position.set(0.06 / hs.x, 0.02 / hs.y, 0); st.rotation.set(0, 0, 0); st.quaternion.copy(carry); st.scale.setScalar(1 / hs.x); RUN = {grip:{st, carry, hit}}; }
-  RUN = Object.assign(RUN || {}, {m, mix, act, w:{}, base:'Run', shot:0});
+  RUN = Object.assign(RUN || {}, {m, mix, act, w:{}, base:'Run', shot:0, feet:[bones.Bip01_L_Foot, bones.Bip01_R_Foot].filter(Boolean), fs:[{y:9, dy:0}, {y:9, dy:0}], fmin:9});
 }, undefined, err => console.warn('runner model failed, using the built-in figure', err));
 function shotClipTime(s) { // slapshot progress (0-1, puck leaves at 0.47) to time in the golf-drive clip: backswing, strike at 1.417 s, follow-through
   if (s < 0.4) return 0.35 + s / 0.4 * 0.65; if (s < 0.47) return 1.0 + (s - 0.4) / 0.07 * 0.417; return 1.417 + Math.min(1, (s - 0.47) / 0.38) * 0.333; }
@@ -1581,6 +1724,12 @@ function driveRunner(dt) {
   const rs = 0.85 + clamp((S.speed - 11) / 9, 0, 1) * 0.4; A.RunL.timeScale = A.RunU.timeScale = rs;
   R.mix.update(dt);
 }
+const _fp = new T.Vector3();
+function footStrikes() { // a splash when a foot bottoms out: its ankle stops falling, low to the ground (the rig's own footfalls, not a timer)
+  const R = RUN; if (R.feet.length < 2) return;
+  for (let i = 0; i < 2; i++) { const b = R.feet[i].getWorldPosition(_fp), f = R.fs[i], y = b.y - P.y, dy = y - f.y; R.fmin = Math.min(R.fmin + 0.002, y);
+    if (P.ground && P.slide <= 0 && f.dy < -0.002 && dy >= 0 && f.y < R.fmin + 0.07) { R.steps = (R.steps || 0) + 1; if (inPuddle(b.x, b.z)) footSplash(b.x, b.z, clamp(S.speed / 12, 0.85, 1.3)); }
+    f.dy = dy; f.y = y; } }
 function rigHorde() { const zv = RB.filter(k => MODELS[k]); if (!zv.length) return;
   for (const [k, z] of horde.entries()) if (!z.userData.mix) { const zk = zv[k % zv.length]; rigged(z, zk, (RBH[zk] || 1.8) * (0.95 + hh(k * 5.3) * 0.08), 0, Math.PI); z.userData.body.visible = false; play(z, z.userData.act.Run_Arms ? 'Run_Arms' : 'Run'); } }
 function buildCoyote(g) { // lean, long-legged, bushy tail, eyes that catch the light
@@ -1694,7 +1843,7 @@ function puff(x, y, z, color, n, sp) {
 /* ---------- game flow ---------- */
 function reset() {
   for (const e of ents) drop(e); for (const s of shots) scene.remove(s.m); for (const p of parts) scene.remove(p.m);
-  ents = []; shots = []; parts = [];
+  ents = []; shots = []; parts = []; clearSplash();
   Object.assign(S, {mode:'play', dist:0, speed:11, slow:1, gap:70, sinceHit:9, pucks:3, kills:0, tokens:0, shake:0, cool:0, banner:2.8, lastD:-1, dying:0, nextRow:20});
   Object.assign(P, {lane:1, x:0, y:0, vy:0, ground:true, jumps:0, slide:0, slideDur:0, slideHold:false, slideQ:-9, inv:0, swing:0, shotT:0, shotFired:true, phase:0});
   for (const b of buildings) skin(b); inters.forEach(setInter);
@@ -1843,7 +1992,7 @@ function update(dt) {
   S.t += dt;
   if (S.mode === 'title') { S.dist += 4 * dt; scroll(4 * dt); P.phase += dt * 9; return; }
   if (S.mode === 'paused' || S.mode === 'over') return;
-  if (S.mode === 'dying') { S.dying += dt; const v = S.speed * Math.max(0, 0.4 - S.dying); scroll(v * dt); for (const e of ents) e.mesh.position.z = (e.z += v * dt); stepParts(dt); if (S.dying > 1.2) endGame(); return; }
+  if (S.mode === 'dying') { S.dying += dt; const v = S.speed * Math.max(0, 0.4 - S.dying); scroll(v * dt); for (const e of ents) e.mesh.position.z = (e.z += v * dt); stepParts(dt); stepSplash(dt, v * dt); if (S.dying > 1.2) endGame(); return; }
 
   S.speed = 11 + Math.min(9, S.dist * 0.006);
   S.slow = Math.min(1, S.slow + dt * 0.9);
@@ -1860,9 +2009,10 @@ function update(dt) {
     P.vy -= 19 * dt; P.y += P.vy * dt;
     if (P.y <= 0) { P.y = 0; P.vy = 0; P.ground = true; P.jumps = 0; if (S.t - (P.jumpQ || -9) < 0.18) { P.jumpQ = -9; jump(true); } else if (S.t - P.slideQ < 0.7) startSlide(); P.slideQ = -9; }
   }
-  if (P.ground && S.t - (P.splashT || 0) > (P.slide > 0 ? 0.07 : 0.15) && inPuddle(P.x, 0)) { P.splashT = S.t; splash(P.x, P.slide > 0 ? -0.6 : 0); }
-  for (const r of ripples) { r.t += dt; r.m.position.z += dz; const k = r.t / 0.55; r.m.scale.setScalar(0.15 + k * 0.9); r.m.material.opacity = 0.7 * (1 - k); if (k >= 1) { scene.remove(r.m); r.m.material.dispose(); } }
-  for (let i = ripples.length - 1; i >= 0; i--) if (ripples[i].t >= 0.55) ripples.splice(i, 1);
+  if (P.ground && P.slide > 0 && S.t - (P.splashT || 0) > 0.09 && inPuddle(P.x, -0.4)) { P.splashT = S.t; footSplash(P.x, -0.4, 1.25, true); }
+  else if (!RUN && P.ground && P.slide <= 0 && (P.stepT = (P.stepT || 0) + dt * S.speed / 11) > 0.3) { // built-in figure: alternate feet on a cadence
+    P.stepT = 0; P.foot = -(P.foot || 1); if (inPuddle(P.x + P.foot * 0.12, 0)) footSplash(P.x + P.foot * 0.12, 0, 1); }
+  stepSplash(dt, dz);
   if (P.slide > 0) { P.slide -= dt; P.slideDur += dt;
     if (P.slide <= 0.08) { // stay low while scaffolding is still overhead or just ahead, or while the key is held
       const reach = Math.max(3, v * 0.3), under = ents.some(e => e.type === 'scaffold' && !e.hit && e.z > -reach && e.z < 1.2);
@@ -1953,7 +2103,7 @@ function render() {
   player.position.set(P.x, P.y, 0);
   const now = performance.now(), rdt = S.mode === 'paused' ? 0 : Math.min(0.05, (now - (render.last || now)) / 1000); render.last = now;
   player.visible = !(P.inv > 0 && Math.floor(S.t * 18) % 2) && !(S.mode === 'dying' && S.dying > (RUN ? 9 : 0.7));
-  if (RUN) driveRunner(rdt); else pose(player, P.phase, {slide:P.slide > 0, air:!P.ground, shot:P.shotT > 0 ? 1 - P.shotT / SHOT_T : -1});
+  if (RUN) { driveRunner(rdt); if (S.mode === 'play' && rdt > 0) footStrikes(); } else pose(player, P.phase, {slide:P.slide > 0, air:!P.ground, shot:P.shotT > 0 ? 1 - P.shotT / SHOT_T : -1});
   blob.position.x = P.x; blob.scale.setScalar(clamp(1 - P.y * 0.25, 0.4, 1));
 
   let hz = lerp(1.5, 13.5, S.gap / 100);
@@ -1965,6 +2115,7 @@ function render() {
   camera.position.set(camX.v + rnd(-sh, sh), 4.5 + rnd(-sh, sh), 8.6);
   camera.lookAt(camX.v, 1.5, -7);
   if (window.__cam) { camera.position.set(window.__cam[0], window.__cam[1], window.__cam[2]); camera.lookAt(window.__cam[3], window.__cam[4], window.__cam[5]); }
+  roadU.uTime.value = S.t; renderReflection();
   if (composer) { finalPass.uniforms.uTime.value = S.t % 60; finalPass.uniforms.uDanger.value = S.mode !== 'title' && S.gap < 40 ? (1 - S.gap / 40) * (0.7 + 0.3 * Math.sin(S.t * 8)) : 0; composer.render(); }
   else renderer.render(scene, camera);
 
@@ -1987,7 +2138,7 @@ const q = {t:0, n:0, level:0};
 function frame(ts) {
   const raw = Math.max(0, (ts - last) / 1000), dt = Math.min(0.033, raw); last = ts;
   // step the detail down if this device cannot hold a smooth frame rate
-  if (S.mode === 'play' && raw < 0.5) { q.t += raw; q.n++; if (q.n >= 90) { if (q.t / q.n > 1 / 30 && q.level < 3) { q.level++; if (q.level === 1) { moonLight.castShadow = false; lamps[0].castShadow = false; pxCap = 1; resize(); } else if (q.level === 2 && bloom) bloom.enabled = false; else lampsOn = false; } q.t = 0; q.n = 0; } }
+  if (S.mode === 'play' && raw < 0.5) { q.t += raw; q.n++; if (q.n >= 90) { if (q.t / q.n > 1 / 30 && q.level < 3) { q.level++; if (q.level === 1) { moonLight.castShadow = false; lamps[0].castShadow = false; pxCap = 1; reflEvery = 2; reflDiv = 4; resize(); } else if (q.level === 2) { if (bloom) bloom.enabled = false; roadU.uReflOn.value = 0; } else lampsOn = false; } q.t = 0; q.n = 0; } }
   update(dt); render(); requestAnimationFrame(frame);
 }
 const PLAYER = {name:''};
@@ -2042,7 +2193,7 @@ $('mute').addEventListener('click', e => { S.muted = !S.muted; e.currentTarget.t
 document.addEventListener('visibilitychange', () => { if (document.hidden && S.mode === 'play') togglePause(); });
 
 // test hook: lets an automated check read state and jump ahead
-window.__hogtown = {S, P, inPuddle, add, slide, jump, blockerAt, roam, shoot, runner: () => !!RUN, rig: () => RUN, horde, models: () => Object.keys(MODELS).concat(EZT ? ["trees"] : []).concat(RUN ? ["runner"] : []), kerb: () => ({clutter:clutter.filter(q => q.g.visible).length, props:props.filter(q => q.g.visible).length, reach:buildings.map(b => +(b.reach || 0).toFixed(2))}), info: () => { const i = renderer.info.render; return {calls:i.calls, tris:i.triangles}; }, treeProps: () => props.filter(q => { let f = false; q.g.traverse(o => { if (o.material === leafMat) f = true; }); return f; }).map(q => [q.g.position.x, q.g.position.z, q.g.visible]), ents: () => ents, reskin: () => { buildings.forEach(skin); inters.forEach(setInter); }};
+window.__hogtown = {S, P, inPuddle, add, splash:(x, z, k, sl) => footSplash(x, z, k || 1, sl), drops:() => drops.length, splashes:() => footSplash.n || 0, crowns:() => crowns.map(c => [c.m.visible, +c.t.toFixed(3), c.m.position.toArray().map(v => +v.toFixed(2)), +c.m.material.uniforms.uR.value.toFixed(3), +c.m.material.uniforms.uH.value.toFixed(3)]), rip:ripU, refl:roadU.uReflOn, slide, jump, blockerAt, roam, shoot, runner: () => !!RUN, rig: () => RUN, horde, models: () => Object.keys(MODELS).concat(EZT ? ["trees"] : []).concat(RUN ? ["runner"] : []), kerb: () => ({clutter:clutter.filter(q => q.g.visible).length, props:props.filter(q => q.g.visible).length, reach:buildings.map(b => +(b.reach || 0).toFixed(2))}), info: () => { const i = renderer.info.render; return {calls:i.calls, tris:i.triangles}; }, treeProps: () => props.filter(q => { let f = false; q.g.traverse(o => { if (o.material === leafMat) f = true; }); return f; }).map(q => [q.g.position.x, q.g.position.z, q.g.visible]), ents: () => ents, reskin: () => { buildings.forEach(skin); inters.forEach(setInter); }};
 
 resize(); for (const b of buildings) skin(b);
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { for (const k in signTex) delete signTex[k]; for (const k in storeTex) delete storeTex[k]; makeBoards(); buildings.forEach(skin); inters.forEach(setInter); });
