@@ -1355,6 +1355,12 @@ function build(type, o) {
       for (const dx of [-0.95, 0.95]) cyl(g, 0.14, 0.4, 0xf2671f, dx, 0.2, 1.3, 0.03); break; }
     case 'car': buildCar(g, o); g.rotation.y = (o.skew || 0); break;
     case 'tram': { // three articulated sections, front toward the player
+      const k = o.label, m = tramSign[k] || (tramSign[k] = new T.MeshBasicMaterial({color:new T.Color(2.2, 2.2, 2.2), map:canvasTex(256, 48, (c) => { c.fillStyle = '#0b0b0b'; c.fillRect(0, 0, 256, 48); c.fillStyle = '#ffb347'; c.font = '600 30px ' + DISP; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(k, 128, 26, 240); })}));
+      if (MODELS.tram) { // Flexity Outlook modelled in Blender: same 15 m footprint, the route sign swapped in per car
+        const t = MODELS.tram.clone(); t.traverse(q => { if (q.isMesh && q.material.name === 'Sign') q.material = m; }); g.add(t);
+        for (const sd of [-1, 1]) { glow(g, 0xffd090, 2.0, sd * 0.78, 0.78, 7.72, 0.55); glow(g, 0xfff0d0, 0.5, sd * 0.92, 3.08, 7.5, 0.5); }
+        const pool = new T.Mesh(PLANE, mats.tramPool || (mats.tramPool = new T.MeshBasicMaterial({map:glowTex, color:C(0xffd090, 0.9), blending:T.AdditiveBlending, transparent:true, opacity:0.3, depthWrite:false}))); pool.rotation.x = -Math.PI / 2; pool.scale.set(5, 8, 1); pool.position.set(0, 0.05, 11); g.add(pool);
+        break; }
       const red = gloss(0xb81f18), white = gloss(0xe8e4da), dk = lam(0x15171c), steel = gloss(0x8a8f9a);
       for (const [zc, len] of [[4.95, 5.0], [0, 4.5], [-4.95, 5.0]]) {
         rbox(g, 2.42, 2.7, len, 0.5, red, 0, 1.9, zc); box(g, 2.3, 0.4, len - 0.5, dk, 0, 0.42, zc); rbox(g, 1.7, 0.3, len * 0.62, 0.16, steel, 0, 3.37, zc);
@@ -1365,7 +1371,6 @@ function build(type, o) {
         box(g, 0.04, 2.15, 1.3, tramGlass, -1.222, 1.72, zc + dz); box(g, 0.05, 2.2, 0.05, dk, -1.226, 1.72, zc + dz); box(g, 0.05, 0.06, 1.4, dk, -1.226, 2.82, zc + dz); box(g, 0.06, 0.05, 1.3, emit(0xe8c020, 1.2), -1.226, 0.66, zc + dz); sph(g, 0.03, 0.03, 0.03, emit(0x38e070, 3), -1.23, 2.9, zc + dz + 0.75);
       }
       for (const zc of [2.4, -2.4]) for (let k = -1; k <= 1; k++) box(g, 2.2 + (k ? 0 : 0.12), 2.5, 0.07, 0x1a1c20, 0, 1.85, zc + k * 0.085);                // bellows
-      const k = o.label, m = tramSign[k] || (tramSign[k] = new T.MeshBasicMaterial({color:new T.Color(2.2, 2.2, 2.2), map:canvasTex(256, 48, (c) => { c.fillStyle = '#0b0b0b'; c.fillRect(0, 0, 256, 48); c.fillStyle = '#ffb347'; c.font = '600 30px ' + DISP; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(k, 128, 26, 240); })}));
       rbox(g, 2.0, 0.42, 0.1, 0.08, dk, 0, 3.02, 7.42); const sg = new T.Mesh(PLANE, m); sg.scale.set(1.8, 0.32, 1); sg.position.set(0, 3.02, 7.475); g.add(sg);
       rbox(g, 2.12, 1.28, 0.12, 0.1, glass, 0, 2.22, 7.43); box(g, 2.34, 0.15, 0.06, white, 0, 1.5, 7.46); rbox(g, 2.2, 0.36, 0.3, 0.12, dk, 0, 0.64, 7.4); cyl(g, 0.09, 0.3, steel, 0, 0.64, 7.6).rotation.x = Math.PI / 2;
       for (const sd of [-1, 1]) { rod(g, 0.012, [sd * 0.25, 1.66, 7.5], [sd * 0.75, 2.5, 7.5], dk); rbox(g, 0.1, 0.2, 0.16, 0.05, dk, sd * 1.3, 2.75, 7.2);
@@ -1495,6 +1500,14 @@ if (T.GLTFLoader && !/[?&]classic\b/.test(location.search)) new T.GLTFLoader().l
     if (part === 'wood' && !barkMat.map) { barkMat.map = o.material.map; barkMat.normalMap = o.material.normalMap; barkMat.normalScale.set(1.2, 1.2); barkMat.color.set(0x9a9088); barkMat.needsUpdate = true; }
     if (part !== 'wood' && o.material.map) { leafMat.map = o.material.map; leafMat.alphaTest = 0.45; leafMat.needsUpdate = true; } });
   if (ez.maple && ez.oak && ez.young) { EZT = ez; for (const e of TREES) swapTree(e); } }, undefined, e => console.warn('trees', e));
+if (T.GLTFLoader && !/[?&]classic\b/.test(location.search)) new T.GLTFLoader().load('models/tram.json', gl => { // TTC Flexity Outlook, built in Blender
+  gl.scene.traverse(q => { if (!q.isMesh) return; q.castShadow = true; q.receiveShadow = true; const mt = q.material, n = mt.name;
+    if (n === 'Sign') { const uv = q.geometry.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i)); } // canvas textures flip Y, glTF ones don't
+    if (n === 'Red' || n === 'White') mt.envMapIntensity = 0.9; if (n === 'Wind') mt.envMapIntensity = 2.2;
+    if (n === 'Glass') { mt.envMapIntensity = 2; mt.depthWrite = false; q.castShadow = false; q.renderOrder = 2; }
+    if (/Int|Seat|Pole|Floor/.test(n)) { q.castShadow = false; q.receiveShadow = false; } });
+  MODELS.tram = gl.scene; // cars already on the road keep the built-in body
+}, undefined, err => console.warn('tram model failed, keeping the built-in one', err));
 if (T.GLTFLoader && !/[?&]classic\b/.test(location.search)) new T.GLTFLoader().load('models/street.json', gl => { // photoscanned street props (Poly Haven), cut down in Blender
   const parts = {}; for (const c of gl.scene.children) { c.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; if (m.material.isMeshStandardMaterial) m.material.envMapIntensity = 0.6; } }); parts[c.name] = c; }
   MODELS.street = parts; for (const q of clutter) fillClutter(q);
