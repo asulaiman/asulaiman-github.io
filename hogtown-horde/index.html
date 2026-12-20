@@ -1523,6 +1523,7 @@ function build(type, o) {
       box(g, 0.9, 0.12, 1.2, dk, 0, 3.55, 0.2); rod(g, 0.03, [0, 3.6, -0.3], [0, 4.6, 0.7], dk); rod(g, 0.03, [0, 4.6, 0.7], [0, 5.52, 0], dk); rod(g, 0.03, [-0.75, 5.54, 0], [0.75, 5.54, 0], steel); rod(g, 0.02, [-0.3, 3.6, -0.3], [-0.3, 4.6, 0.7], dk); rod(g, 0.02, [0.3, 3.6, -0.3], [0.3, 4.6, 0.7], dk);
       break; }
     case 'scaffold': {
+      if (MODELS.scaffold) { g.add(MODELS.scaffold.clone()); break; } // tube-and-coupler bridge built in Blender (tools/scaffold)
       const pipe = gloss(0x8d95a3);
       for (const dz of [-0.48, 0, 0.48]) box(g, 10.4, 0.07, 0.44, 0x9a7a48, 0, 1.44, dz); const p = new T.Mesh(PLANE, hazardWide); p.scale.set(10.4, 0.34, 1); p.position.set(0, 1.24, 0.76); g.add(p); box(g, 10.4, 0.36, 0.06, 0x6d5530, 0, 1.24, 0.72);
       for (const dx of [-4.9, 4.9]) for (const dz of [-0.6, 0.6]) { cyl(g, 0.045, 4.5, pipe, dx, 2.25, dz); cyl(g, 0.1, 0.06, pipe, dx, 0.03, dz); }
@@ -1664,6 +1665,16 @@ if (T.GLTFLoader && !/[?&]classic\b/.test(location.search)) new T.GLTFLoader().l
     if (/Int|Seat|Pole|Floor/.test(n)) { q.castShadow = false; q.receiveShadow = false; } });
   MODELS.tram = gl.scene; // cars already on the road keep the built-in body
 }, undefined, err => console.warn('tram model failed, keeping the built-in one', err));
+if (T.GLTFLoader && !/[?&]classic\b/.test(location.search)) new T.GLTFLoader().load('models/scaffold.json', gl => { // scaffold bridge, modelled in Blender
+  const sc = gl.scene.getObjectByName('Scaffold'); if (!sc) return; sc.position.set(0, 0, 0);
+  sc.traverse(q => { if (!q.isMesh) return; const mt = q.material, n = mt.name; q.castShadow = !/Net|Tape|Light|Amber/.test(n); q.receiveShadow = n !== 'Net';
+    if (n === 'Net') { mt.transparent = true; mt.depthWrite = false; mt.side = T.DoubleSide; q.renderOrder = 2; }  // debris netting: see-through knit
+    if (n === 'Tape') mt.side = T.DoubleSide;
+    if (n === 'Amber') q.material = blinkMat;                                       // barricade lamps flash with the hazard lights
+    if (n === 'WorkLight') q.material = emit(0xfff2dc, 3.5);
+    if (/Galv|Alu|Coupler/.test(n)) mt.envMapIntensity = 1.3; });
+  MODELS.scaffold = sc; // scaffolds already standing keep the built-in frame
+}, undefined, err => console.warn('scaffold model failed, keeping the built-in one', err));
 if (T.GLTFLoader && !/[?&]classic\b/.test(location.search)) new T.GLTFLoader().load('models/street.json', gl => { // photoscanned street props (Poly Haven), cut down in Blender
   const parts = {}; for (const c of gl.scene.children) { c.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; if (m.material.isMeshStandardMaterial) m.material.envMapIntensity = 0.6; } }); parts[c.name] = c; }
   MODELS.street = parts; for (const q of clutter) fillClutter(q);
