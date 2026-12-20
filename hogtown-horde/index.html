@@ -473,7 +473,7 @@ const farN = new T.Group(); farN.visible = false; scene.add(farN);
    the slimmer upper shaft and SkyPod, then the antenna mast; washed in LED colour as it is at night */
 const towerU = {uLed:{value:new T.Color()}, uHaze:{value:new T.Color()}};
 const TOWER_GLSL = `vec3 hazed(vec3 c, float y, vec3 hz){ float k = 0.6 * exp(-y / 120.0) + 0.1; return mix(c, mix(hz, vec3(0.03, 0.082, 0.072), smoothstep(0.0, 350.0, y)), k); }`;
-const TOWER_VS = 'attribute float edge; varying vec3 vN; varying float vY; varying float vE; varying vec2 vUv; void main(){ vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position, 1.0); vY = w.y; vE = edge; vUv = uv; gl_Position = projectionMatrix * viewMatrix * w; }';
+const TOWER_VS = 'attribute float edge; varying vec3 vN, vW; varying float vY; varying float vE; varying vec2 vUv; void main(){ vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vY = w.y; vE = edge; vUv = uv; gl_Position = projectionMatrix * viewMatrix * w; }';
 const towerMat = new T.ShaderMaterial({fog:false, extensions:{derivatives:true}, uniforms:towerU, vertexShader:TOWER_VS, fragmentShader:`uniform vec3 uLed, uHaze; varying vec3 vN; varying float vY; varying float vE; ${TOWER_GLSL}
   void main(){ vec3 n = normalize(vN); float key = 0.45 + 0.55 * max(dot(n, normalize(vec3(-0.35, 0.2, 0.9))), 0.0);
     vec3 c = vec3(0.05, 0.05, 0.055) * key + uLed * key * (0.5 + 0.5 * smoothstep(0.0, 260.0, vY)) + uLed * smoothstep(0.55, 1.0, vE) * 0.9;
@@ -548,7 +548,10 @@ const LEDS = [C(0xff2e2e, 0.5), C(0xffffff, 0.36), C(0xb04cff, 0.5), C(0x2f6bff,
 function updateTower(t, haze) {
   const k = t / 14, i = Math.floor(k) % LEDS.length, f = clamp((k - Math.floor(k) - 0.8) / 0.2, 0, 1);
   towerU.uLed.value.copy(ledTmp.copy(LEDS[i]).lerp(LEDS[(i + 1) % LEDS.length], f * f * (3 - 2 * f))); towerU.uHaze.value.copy(haze);
-  for (const l of cnTower.userData.lifts) { const y = 12 + 316 * (0.5 - 0.5 * Math.cos(t * 0.11 + l.ph)), a = Math.PI / 2 + 1.0472, r = valleyR(legAt(y)) + 0.5; l.b.position.set(Math.cos(a) * r, y, Math.sin(a) * r); }
+  const LP = cnTower.userData.liftPath;
+  for (const l of cnTower.userData.lifts) { const y = 12 + 316 * (0.5 - 0.5 * Math.cos(t * 0.11 + l.ph)); let a = Math.PI / 2 + 1.0472, r = valleyR(legAt(y)) + 0.5;
+    if (LP) { a = LP.a; const k = clamp((y - LP.p[0][0]) / (LP.p[LP.p.length - 1][0] - LP.p[0][0]) * (LP.p.length - 1), 0, LP.p.length - 1.001), i = Math.floor(k); r = lerp(LP.p[i][1], LP.p[i + 1][1], k - i); }
+    l.b.position.set(Math.cos(a) * r, y, Math.sin(a) * r); }
 }
 
 /* ---------- road ---------- */
@@ -1665,6 +1668,45 @@ if (T.GLTFLoader && !/[?&]classic\b/.test(location.search)) new T.GLTFLoader().l
     if (/Int|Seat|Pole|Floor/.test(n)) { q.castShadow = false; q.receiveShadow = false; } });
   MODELS.tram = gl.scene; // cars already on the road keep the built-in body
 }, undefined, err => console.warn('tram model failed, keeping the built-in one', err));
+if (T.GLTFLoader && !/[?&]classic\b/.test(location.search)) new T.GLTFLoader().load('models/cntower.json', gl => { // CN Tower, modelled in Blender to its published heights
+  const sh = (base, edgeK, under, spec) => new T.ShaderMaterial({fog:false, extensions:{derivatives:true}, uniforms:towerU, vertexShader:TOWER_VS, fragmentShader:`uniform vec3 uLed, uHaze; varying vec3 vN; varying float vY; varying float vE; ${TOWER_GLSL}
+    void main(){ vec3 n = normalize(vN); float key = 0.45 + 0.55 * max(dot(n, normalize(vec3(-0.35, 0.2, 0.9))), 0.0);
+      vec3 c = vec3(${base}) * key + uLed * key * (0.5 + 0.5 * smoothstep(0.0, 260.0, vY)) + uLed * smoothstep(0.55, 1.0, vE) * ${edgeK} + uLed * ${under} * max(-n.y, 0.0)
+        + vec3(${spec}) * pow(max(dot(reflect(-normalize(vec3(0.3, 0.1, 1.0)), n), vec3(0.0, 1.0, 0.0)), 0.0), 6.0);
+      gl_FragColor = vec4(hazed(c, vY, uHaze), 1.0);
+      #include <tonemapping_fragment>
+      #include <encodings_fragment>
+    }`});
+  const glassM = new T.ShaderMaterial({fog:false, extensions:{derivatives:true}, uniforms:towerU, vertexShader:TOWER_VS, fragmentShader:`uniform vec3 uLed, uHaze; varying vec3 vN; varying float vY; varying vec2 vUv; ${TOWER_GLSL}
+    float h1(float x){ return fract(sin(x * 91.37) * 43758.5453); }
+    void main(){ vec3 n = normalize(vN); // UV: u counts 1.5 m window bays (/132), v = deck number + height through the deck
+      float x = vUv.x * 132.0, fx = fwidth(x) + 0.001, far = smoothstep(0.35, 0.9, fx), lv = floor(vUv.y), fy = fract(vUv.y), fw = fwidth(vUv.y) + 0.001;
+      float mull = mix(smoothstep(0.14 - fx, 0.14 + fx, fract(x)), 0.86, far), trans = mix(smoothstep(0.07 - fw, 0.07 + fw, fy) * (1.0 - smoothstep(0.93 - fw, 0.93 + fw, fy)) * (1.0 - 0.8 * (1.0 - smoothstep(0.47 - fw, 0.47 + fw, fy)) * smoothstep(0.43 - fw, 0.43 + fw, fy)), 0.82, smoothstep(0.08, 0.3, fw));
+      float lit = mix(mix(0.18, 1.0, step(0.3, h1(floor(x) + lv * 17.0))), 0.72, far);
+      vec3 glass = mix(vec3(0.012, 0.016, 0.02) + uLed * 0.05, vec3(1.0, 0.74, 0.46) * 1.45 * lit, mull * trans);
+      gl_FragColor = vec4(hazed(glass, vY, uHaze), 1.0);
+      #include <tonemapping_fragment>
+      #include <encodings_fragment>
+    }`});
+  const shaftM = new T.ShaderMaterial({fog:false, extensions:{derivatives:true}, uniforms:towerU, vertexShader:TOWER_VS, fragmentShader:`uniform vec3 uLed, uHaze; varying vec3 vN, vW; varying float vY; varying float vE; ${TOWER_GLSL}
+    void main(){ vec3 n = normalize(vN), v = normalize(cameraPosition - vW); float key = 0.35 + 0.65 * max(dot(n, normalize(vec3(-0.35, 0.2, 0.9))), 0.0);
+      float face = pow(clamp(dot(normalize(n.xz + 1e-4), normalize(v.xz + 1e-4)), 0.0, 1.0), 1.5);   // faces turned from the viewer go dark: the three legs and the flutes between them read as separate forms
+      float ao = mix(0.3, 1.0, smoothstep(0.0, 0.5, vE)) * mix(0.22, 1.0, face);
+      vec3 c = (vec3(0.05, 0.05, 0.055) + uLed * (0.42 + 0.58 * smoothstep(0.0, 260.0, vY))) * key * ao + uLed * smoothstep(0.6, 1.0, vE) * 0.9 * (0.4 + 0.6 * face) + uLed * 0.45 * (1.0 - smoothstep(0.0, 40.0, vY)) * face;
+      gl_FragColor = vec4(hazed(c, vY, uHaze), 1.0);
+      #include <tonemapping_fragment>
+      #include <encodings_fragment>
+    }`});
+  const M = {Concrete:towerMat, White:sh('0.42, 0.42, 0.43', '0.0', '1.6', '0.05, 0.05, 0.055'), Steel:sh('0.07, 0.072, 0.078', '0.0', '0.6', '0.1, 0.1, 0.11'),
+    LiftGlass:sh('0.008, 0.01, 0.013', '0.0', '0.0', '0.12, 0.12, 0.14'), Glass:glassM, RedLight:emit(0xff3020, 3, true)};
+  gl.scene.traverse(q => { if (!q.isMesh) return; const g = q.geometry, c = g.attributes.color, e = new Float32Array(g.attributes.position.count);
+    if (c) { const k = c.normalized ? (c.array instanceof Uint8Array ? 255 : c.array instanceof Uint16Array ? 65535 : 1) : 1; for (let i = 0; i < e.length; i++) e[i] = c.getX(i) / k; }
+    g.setAttribute('edge', new T.BufferAttribute(e, 1)); q.material = c && q.material.name === 'Concrete' ? shaftM : M[q.material.name] || towerMat; });
+  const lifts = cnTower.userData.lifts.map(l => l.b); for (const c of cnTower.children) if (!lifts.includes(c)) c.visible = false; // the built-in tower stays for ?classic or a failed load
+  cnTower.add(gl.scene);
+  const s = gl.scene.getObjectByName('CN_Shaft'); if (s && s.userData.lift) cnTower.userData.liftPath = {p:JSON.parse(s.userData.lift), a:s.userData.liftA};
+  MODELS.cntower = gl.scene;
+}, undefined, err => console.warn('CN Tower model failed, keeping the built-in one', err));
 if (T.GLTFLoader && !/[?&]classic\b/.test(location.search)) new T.GLTFLoader().load('models/scaffold.json', gl => { // scaffold bridge, modelled in Blender
   const sc = gl.scene.getObjectByName('Scaffold'); if (!sc) return; sc.position.set(0, 0, 0);
   sc.traverse(q => { if (!q.isMesh) return; const mt = q.material, n = mt.name; q.castShadow = !/Net|Tape|Light|Amber/.test(n); q.receiveShadow = n !== 'Net';
