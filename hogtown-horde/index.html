@@ -246,13 +246,57 @@ function initAudio() { // called from every tap, click and key press: phones onl
   if (!ac) {
     try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { ac = null; return; }
     const lim = ac.createDynamicsCompressor(); lim.threshold.value = -10; lim.knee.value = 6; lim.ratio.value = 12; lim.attack.value = 0.002; lim.release.value = 0.15;
-    out = ac.createGain(); out.gain.value = 2.6; out.connect(lim).connect(ac.destination);
+    out = ac.createGain(); out.gain.value = S.muted ? 0 : 2.6; out.connect(lim).connect(ac.destination);
+    sfxBus = ac.createGain(); ambBus = ac.createGain(); sfxBus.gain.value = ambBus.gain.value = 1 / 2.6; sfxBus.connect(out); ambBus.connect(out); loadSounds(); // recordings are full scale: their buses undo the synth's make-up gain
   }
   if (ac.state !== 'running') { ac.resume().catch(() => {}); // 'suspended' or iOS's 'interrupted' (a call, a notification, another app)
     const b = ac.createBuffer(1, 1, 22050), s = ac.createBufferSource(); s.buffer = b; s.connect(ac.destination); s.start(0); } // older iOS unlocks only on a sound started in the gesture
 }
 for (const ev of ['pointerdown', 'touchend', 'keydown']) addEventListener(ev, initAudio, {capture:true, passive:true});
 document.addEventListener('visibilitychange', () => { if (!document.hidden && ac && ac.state !== 'running') ac.resume().catch(() => {}); });
+
+/* ---------- recorded sound: Freesound CC0 field recordings and foley, cut and encoded by tools/audio/build.py (credits in img/CREDITS.md) ---------- */
+let sfxBus = null, ambBus = null;
+const SND = {buf:{}, map:null, last:{}, loading:false, amb:null, horde:null, groans:0, n:{}};
+function loadSounds() {
+  if (SND.loading || !ac || /[?&]nosound\b/.test(location.search)) return; SND.loading = true;
+  const dec = ab => new Promise((ok, no) => { const r = ac.decodeAudioData(ab, ok, no); if (r && r.then) r.then(ok, no); }); // old Safari: callbacks only
+  fetch('audio/sfx.json').then(r => r.json()).then(m => { SND.map = m;
+    for (const k of ['sfx', 'amb', 'horde', 'tram']) fetch('audio/' + k + '.m4a').then(r => r.arrayBuffer()).then(dec).then(b => { SND.buf[k] = b; startLoops(); }).catch(e => console.warn('sound ' + k + ' failed', e));
+  }).catch(e => console.warn('recorded sound failed, keeping the synth', e));
+}
+function voice(buf, t0, d, o) { // one buffer slice through gain and pan into the effects bus
+  const src = ac.createBufferSource(), g = ac.createGain(); src.buffer = buf; src.playbackRate.value = o.rate || 1; g.gain.value = o.vol == null ? 1 : o.vol;
+  let n = src.connect(g); if (o.pan && ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = clamp(o.pan, -0.9, 0.9); n = n.connect(p); }
+  n.connect(sfxBus); src.start(ac.currentTime + (o.delay || 0), t0, d); return src;
+}
+function sfx(name, o = {}) { // a random take (never the same twice running), pitch varied a little; false when the recordings are not in yet
+  if (S.muted || !ac || !SND.buf.sfx || !SND.map) return false;
+  const takes = SND.map.sfx[name]; if (!takes) return false;
+  let i = Math.floor(Math.random() * takes.length); if (takes.length > 1 && i === SND.last[name]) i = (i + 1) % takes.length; SND.last[name] = i;
+  SND.n[name] = (SND.n[name] || 0) + 1;
+  const v = o.vary == null ? 0.05 : o.vary; return voice(SND.buf.sfx, takes[i][0], takes[i][1], Object.assign({}, o, {rate:(o.rate || 1) * (1 + (Math.random() * 2 - 1) * v)}));
+}
+function loopSrc(k) {
+  const m = SND.map[k], src = ac.createBufferSource(), g = ac.createGain(); src.buffer = SND.buf[k]; src.loop = true; src.loopStart = m.loop[0]; src.loopEnd = m.loop[1];
+  g.gain.value = 0; src.connect(g).connect(ambBus); src.start(0, m.loop[0] + Math.random() * (m.loop[1] - m.loop[0])); return g;
+}
+function startLoops() { if (SND.map && SND.buf.amb && !SND.amb) SND.amb = loopSrc('amb'); if (SND.map && SND.buf.horde && !SND.horde) SND.horde = loopSrc('horde'); }
+function audioTick() { // rain and city under everything; the horde's groaning swells as your lead shrinks
+  if (!ac || !SND.amb) return; const n = ac.currentTime, m = S.mode;
+  SND.amb.gain.setTargetAtTime(m === 'paused' ? 0 : m === 'play' || m === 'dying' ? 0.38 : 0.25, n, 0.4);      // levels from measured loudness: rain about -26 LUFS
+  if (SND.horde) SND.horde.gain.setTargetAtTime(m === 'dying' ? 0.7 : m === 'play' ? 0.03 + 0.5 * Math.pow(clamp(1 - S.gap / 75, 0, 1), 1.4) : 0, n, m === 'dying' ? 0.15 : 0.5);
+}
+function groan(e, k = 1) { // a zombie's moan, placed by where it is; at most three at once
+  if (SND.groans >= 3) return false; const d = Math.hypot(e.x - P.x, e.z);
+  const s = sfx('groan', {vol:k * clamp(1.6 / (1 + d * 0.13), 0.06, 1) * 0.85, pan:(e.x - P.x) / 7, rate:e.who ? 0.86 : rnd(0.9, 1.08), vary:0});
+  if (s) { SND.groans++; s.onended = () => { SND.groans--; }; } return !!s;
+}
+function tramSound(e, v) { // the bell as it comes into view, then a real TTC streetcar recording timed to be loudest as you pass it
+  if (!e.bell && e.z > -62) { e.bell = true; sfx('tramBell', {vol:0.45, pan:(e.x - P.x) / 6, vary:0.02}); }
+  const m = SND.map && SND.map.tram; if (e.pass || !m || !SND.buf.tram || S.muted || v <= 0) return;
+  if (e.z > -v * m.peak) { e.pass = true; SND.n.tram = (SND.n.tram || 0) + 1; voice(SND.buf.tram, 0, m.dur, {vol:1, pan:(e.x - P.x) / 4.5}); }
+}
 
 /* ---------- renderer ---------- */
 let renderer;
@@ -750,6 +794,7 @@ function footSplash(x, z, k, slide) { // k = how hard the foot hits; slide = a s
 let noiseBuf = null;
 function splashSound(k) {
   if (S.muted || !ac) return;
+  if (sfx('splash', {vol:0.8 * Math.min(k, 1.25), rate:1.06 - 0.08 * k})) return;               // recorded splash; the synth below is the fallback
   if (!noiseBuf) { noiseBuf = ac.createBuffer(1, Math.floor(ac.sampleRate * 0.4), ac.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
   const n = ac.currentTime, src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); src.buffer = noiseBuf;
   f.type = 'bandpass'; f.Q.value = 0.8; f.frequency.setValueAtTime(rnd(1500, 2300), n); f.frequency.exponentialRampToValueAtTime(650, n + 0.2);
@@ -1869,7 +1914,7 @@ function footStrikes(dt) { // a splash when a foot bottoms out: its ankle stops 
   const R = RUN; if (R.feet.length < 2 || !(dt > 0)) return;
   for (let i = 0; i < 2; i++) { const b = R.feet[i].getWorldPosition(_fp), f = R.fs[i], y = b.y - P.y, dy = y - f.y; R.fmin = Math.min(R.fmin + 0.12 * dt, y);
     if (dy / dt < -0.25) f.fall = true;                                   // falling: by speed, so a 144 Hz screen's tiny last step before touchdown still counts
-    if (P.ground && P.slide <= 0 && f.fall && dy >= -0.0005 && y < R.fmin + 0.07) { f.fall = false; R.steps = (R.steps || 0) + 1; puddleStep(b.x, b.z, clamp(S.speed / 12, 0.85, 1.3)); }
+    if (P.ground && P.slide <= 0 && f.fall && dy >= -0.0005 && y < R.fmin + 0.07) { f.fall = false; R.steps = (R.steps || 0) + 1; if (!puddleStep(b.x, b.z, clamp(S.speed / 12, 0.85, 1.3))) sfx('step', {vol:0.85 * clamp(S.speed / 12, 0.85, 1.2), pan:(b.x - P.x) * 1.5}); }
     f.dy = dy; f.y = y; } }
 function puddleStep(x, z, k) { // a foot that lands at a puddle's edge still clips the water
   for (const o of [0, -0.25, 0.25]) if (inPuddle(x, z + o)) { footSplash(x, z + o, o ? k * 0.85 : k); return true; }
@@ -2001,8 +2046,8 @@ const score = () => Math.floor(S.dist) + S.kills * 25 + (S.bumps || 0) * BUMP_PT
 function hurt(dmg, bite) {
   if (P.inv > 0) return;
   S.gap -= dmg; P.inv = 1.0; S.slow = 0.55; S.sinceHit = 0; S.shake = REDUCED ? 0 : 0.3;
-  tone(bite ? 110 : 160, 0.28, 'sawtooth', 0.09, 50); puff(P.x, P.y + 1, 0, bite ? 0xb3221a : 0xc9b458, 10, 3);
-  if (S.gap <= 0) { S.gap = 0; S.mode = 'dying'; S.dying = 0; tone(90, 0.9, 'sawtooth', 0.1, 35); }
+  tone(bite ? 110 : 160, 0.28, 'sawtooth', 0.09, 50); if (bite) groan({x:P.x, z:-0.5, who:0}, 1.5); puff(P.x, P.y + 1, 0, bite ? 0xb3221a : 0xc9b458, 10, 3);
+  if (S.gap <= 0) { S.gap = 0; S.mode = 'dying'; S.dying = 0; if (!sfx('hordeSwell', {vol:0.8, vary:0})) tone(90, 0.9, 'sawtooth', 0.1, 35); }
 }
 /* ---------- player name and leaderboard: shared through the artifact's database where possible, always kept on this device too ---------- */
 const LB = {db:null, uid:null, docs:[], mine:null, local:[], live:false, state:'local', reason:'', writing:Promise.resolve(), last:null};
@@ -2099,12 +2144,12 @@ function startSlide() { P.slide = 1.0; P.slideDur = 0; tone(200, 0.15, 'triangle
 function shoot() {
   if (S.mode !== 'play' || S.cool > 0) return;
   if (S.pucks <= 0) { tone(140, 0.06, 'square', 0.03); return; }
-  S.pucks--; S.cool = SHOT_T; P.shotT = SHOT_T; P.shotFired = false; tone(260, 0.12, 'sine', 0.03, 180); // the wind-up; the puck leaves at the strike
+  S.pucks--; S.cool = SHOT_T; P.shotT = SHOT_T; P.shotFired = false; if (!sfx('windup', {vol:0.55})) tone(260, 0.12, 'sine', 0.03, 180); // the wind-up; the puck leaves at the strike
 }
 const SHOT_T = 0.42;
 function firePuck() {
   const m = new T.Group(); cyl(m, 0.16, 0.08, bas(0x0b0d12), 0, 0, 0); glow(m, 0xece7da, 1.1, 0, 0, 0, 0.5); m.position.set(P.x + 0.25, Math.max(0.18, P.y + 0.18), -1.1); scene.add(m);
-  shots.push({m, x:P.x, z:-1.1}); tone(900, 0.1, 'square', 0.05, 240); tone(140, 0.05, 'triangle', 0.06, 90); puff(P.x + 0.3, 0.1, -0.9, 0xd8dee8, 6, 1.6);
+  shots.push({m, x:P.x, z:-1.1}); if (!sfx('shot', {vol:1, vary:0.04})) { tone(900, 0.1, 'square', 0.05, 240); tone(140, 0.05, 'triangle', 0.06, 90); } puff(P.x + 0.3, 0.1, -0.9, 0xd8dee8, 6, 1.6);
 }
 function togglePause() {
   if (S.mode === 'play') { S.mode = 'paused'; $('pause').textContent = 'Resume'; $('hHint').hidden = false; $('hHint').textContent = 'Paused'; hudCache.hint = null; }
@@ -2155,11 +2200,11 @@ function update(dt) {
   const tx = LANES[P.lane], step = 15 * dt; P.x += clamp(tx - P.x, -step, step);
   if (!P.ground) {
     P.vy -= 19 * dt; P.y += P.vy * dt;
-    if (P.y <= 0) { P.y = 0; P.vy = 0; P.ground = true; P.jumps = 0; puddleStep(P.x, 0, 1.4); if (S.t - (P.jumpQ || -9) < 0.18) { P.jumpQ = -9; jump(true); } else if (S.t - P.slideQ < 0.7) startSlide(); P.slideQ = -9; }
+    if (P.y <= 0) { P.y = 0; P.vy = 0; P.ground = true; P.jumps = 0; if (!puddleStep(P.x, 0, 1.4)) sfx('step', {vol:1, rate:0.82}); if (S.t - (P.jumpQ || -9) < 0.18) { P.jumpQ = -9; jump(true); } else if (S.t - P.slideQ < 0.7) startSlide(); P.slideQ = -9; }
   }
   if (P.ground && P.slide > 0 && S.t - (P.splashT || 0) > 0.09 && inPuddle(P.x, -0.4)) { P.splashT = S.t; footSplash(P.x, -0.4, 1.25, true); }
   else if (!RUN && P.ground && P.slide <= 0 && (P.stepT = (P.stepT || 0) + dt * S.speed / 11) > 0.3) { // built-in figure: alternate feet on a cadence
-    P.stepT = 0; P.foot = -(P.foot || 1); if (inPuddle(P.x + P.foot * 0.12, 0)) footSplash(P.x + P.foot * 0.12, 0, 1); }
+    P.stepT = 0; P.foot = -(P.foot || 1); if (inPuddle(P.x + P.foot * 0.12, 0)) footSplash(P.x + P.foot * 0.12, 0, 1); else sfx('step', {vol:0.85, pan:P.foot * 0.2}); }
   if (P.ground && P.slide <= 0 && S.t - (footSplash.t || -9) > 0.32 && inPuddle(P.x, 0)) footSplash(P.x, 0, 0.9); // a stride that stepped clean over the water still kicks some up
   stepSplash(dt, dz);
   if (P.slide > 0) { P.slide -= dt; P.slideDur += dt;
@@ -2176,6 +2221,7 @@ function update(dt) {
     if (e.type === 'zombie') {
       if (e.dead > 0) { e.dead += dt; e.z += dz; e.mesh.position.z = e.z; const U = e.mesh.userData; if (U.mix) { if (U.act.Death) { play(e.mesh, 'Death', true); U.mix.update(dt); } else { const f = Math.min(1, e.dead * 3.2); U.model.rotation.x = -1.45 * f * f; U.mix.update(dt * Math.max(0, 1 - e.dead * 2.5)); } e.mesh.position.y = -Math.max(0, e.dead - 1.4) * 0.4; } else { e.mesh.rotation.x = Math.min(1.5, e.dead * 7); e.mesh.position.y = -e.dead * 0.2; } continue; }
       if (e.who && !e.said && e.z > -62) { e.said = true; toast('Zombie ' + WHO[e.who].name + ' ahead!'); }
+      if (!(e.dead > 0) && e.z > -42 && e.z < 4 && (e.groanT = (e.groanT == null ? rnd(0.1, 2.2) : e.groanT) - dt) <= 0) e.groanT = groan(e) ? rnd(3, 6.5) : 0.4;
       if (e.stun > 0) e.stun -= dt; else { const wait = e.fast ? dodgeScaffold(e, dt) : roam(e, dt, false); if (!wait) e.z += e.vs * dt; if (!e.fast) e.mesh.rotation.y = clamp(Math.atan2(e.lv || 0, Math.max(e.vs, 0.5)), -0.9, 0.9); } if (e.fast && e.z < -6 && !((e.swerve = Math.max(0, (e.swerve || 0) - dt)) > 0)) { const sx = 2.6 * dt; e.x += clamp(P.x - e.x, -sx, sx); e.mesh.position.x = e.x; }
       const U = e.mesh.userData; if (U.mix) { const run = e.fast || e.vs > 2.6, a = play(e.mesh, e.stun > 0 ? 'HitReact' : e.fast && U.act.Run_Arms ? 'Run_Arms' : run ? 'Run' : 'Walk'); if (a) a.timeScale = e.stun > 0 ? 1 : e.fast ? 1.25 : clamp(e.vs / (run ? 3.6 : 1.5), 0.7, 1.7); if (!U.act.HitReact) U.model.rotation.x = e.stun > 0 ? -0.32 * Math.min(1, e.stun * 4) : U.model.rotation.x * 0.8; U.mix.update(e.stun > 0 && !U.act.HitReact ? dt * 0.3 : dt); }
       else { pose(e.mesh.userData.z, e.stun > 0 ? e.ph : S.t * (e.fast ? 14 : 3.8 * clamp(e.vs, 1.2, 4)) + e.ph); if (e.who) e.mesh.userData.z.rotation.x = e.stun > 0 ? 0.35 : 0; }
@@ -2207,7 +2253,8 @@ function update(dt) {
       if (!e.honk && e.z > -48) { e.honk = true; tone(330, 0.16, 'square', 0.05); setTimeout(() => tone(392, 0.24, 'square', 0.05), 190); }
       const wait = roam(e, dt, 'car'); e.cv = lerp(e.cv === undefined ? e.vs : e.cv, wait ? 0 : e.vs, clamp(dt * 3, 0, 1)); e.z += e.cv * dt; e.mesh.rotation.y = clamp(Math.atan2(e.lv || 0, Math.max(e.cv, 1)), -0.5, 0.5);
       const wh = e.mesh.userData.wheels; if (wh) for (const w of wh) w.rotation.x -= e.cv * dt / wh.r; // roll forward (+z) inside the half-turned model
-    } else if (e.type === 'token') e.mesh.rotation.y += dt * 4;
+    } else if (e.type === 'tram') tramSound(e, v);
+    else if (e.type === 'token') e.mesh.rotation.y += dt * 4;
     else if (e.type === 'puck' || e.type === 'coffee') { e.mesh.position.y = e.y + Math.sin(S.t * 4 + e.ph) * 0.12; e.mesh.rotation.y += dt * 2; }
     e.z += dz; e.fr = S.fr; e.mesh.position.z = e.z;
     if (e.hit) continue;
@@ -2223,8 +2270,8 @@ function update(dt) {
   for (const s of shots) {
     s.z -= 46 * dt; s.m.position.z = s.z;
     for (const e of ents) if (e.type === 'zombie' && !e.dead && !s.gone && Math.abs(e.x - s.x) < 0.85 && s.z < e.z + 0.8 && s.z > e.z - 2) {
-      if (e.who) { e.stun = 1.6; s.gone = true; toast('Zombie ' + WHO[e.who].name + ' is only stunned!'); puff(e.x, 1.3, e.z, 0xc8d0a0, 6, 2); tone(240, 0.15, 'square', 0.05, 120); }
-      else { e.dead = 0.001; e.hit = true; s.gone = true; S.kills++; puff(e.x, 1.2, e.z, 0x8fbf6a, 12, 3); tone(180, 0.2, 'sawtooth', 0.07, 60); }
+      if (e.who) { e.stun = 1.6; s.gone = true; toast('Zombie ' + WHO[e.who].name + ' is only stunned!'); puff(e.x, 1.3, e.z, 0xc8d0a0, 6, 2); if (sfx('thwack', {vol:0.8})) groan(e, 1.3); else tone(240, 0.15, 'square', 0.05, 120); }
+      else { e.dead = 0.001; e.hit = true; s.gone = true; S.kills++; puff(e.x, 1.2, e.z, 0x8fbf6a, 12, 3); if (sfx('thwack', {vol:0.9})) { SND.groans = Math.max(0, SND.groans - 1); groan(e, 1.4); } else tone(180, 0.2, 'sawtooth', 0.07, 60); }
     }
     for (const e of ents) if (e.type === 'coyote' && !e.flee && !s.gone && Math.abs(e.x - s.x) < 0.8 && s.z < e.z + 0.9 && s.z > e.z - 2.2) { e.flee = e.x >= 0 ? 1 : -1; e.hit = true; s.gone = true; puff(e.x, 0.6, e.z, 0xc4b494, 6, 2); tone(900, 0.18, 'sawtooth', 0.05, 1500); }
     for (const e of ents) if (e.type === 'cyclist' && !e.down && !s.gone && Math.abs(e.x) < 9 && Math.abs(e.x - s.x) < 1 && s.z < e.z + 0.7 && s.z > e.z - 2.2) { // a puck knocks a cyclist off the bike
@@ -2304,7 +2351,7 @@ function frame(ts) {
   const raw = Math.max(0, (ts - last) / 1000), dt = Math.min(0.033, raw); last = ts;
   // step the detail down if this device cannot hold a smooth frame rate
   if (S.mode === 'play' && raw < 0.5) { q.t += raw; q.n++; if (q.n >= 90) { if (q.t / q.n > 1 / 30 && q.level < 3) { q.level++; if (q.level === 1) { moonLight.castShadow = false; lamps[0].castShadow = false; pxCap = 1; reflEvery = 2; reflDiv = 4; resize(); } else if (q.level === 2) { if (bloom) bloom.enabled = false; roadU.uReflOn.value = 0; } else lampsOn = false; } q.t = 0; q.n = 0; } }
-  update(dt); render(); requestAnimationFrame(frame);
+  update(dt); audioTick(); render(); requestAnimationFrame(frame);
 }
 const PLAYER = {name:''};
 function begin() {
@@ -2354,11 +2401,11 @@ $('start').addEventListener('click', begin);
 $('again').addEventListener('click', begin);
 $('rename').addEventListener('click', () => { $('over').hidden = true; $('title').hidden = false; S.mode = 'title'; $('hud').hidden = true; $('pname').focus(); $('pname').select(); });
 $('pause').addEventListener('click', e => { togglePause(); e.currentTarget.blur(); });
-$('mute').addEventListener('click', e => { S.muted = !S.muted; e.currentTarget.textContent = S.muted ? 'Sound off' : 'Sound on'; e.currentTarget.blur(); });
+$('mute').addEventListener('click', e => { S.muted = !S.muted; if (out) out.gain.setTargetAtTime(S.muted ? 0 : 2.6, ac.currentTime, 0.03); e.currentTarget.textContent = S.muted ? 'Sound off' : 'Sound on'; e.currentTarget.blur(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && S.mode === 'play') togglePause(); });
 
 // test hook: lets an automated check read state and jump ahead
-window.__hogtown = {S, P, vents: () => vents, inPuddle, add, splash:(x, z, k, sl) => footSplash(x, z, k || 1, sl), drops:() => drops.length, splashes:() => footSplash.n || 0, crowns:() => crowns.map(c => [c.m.visible, +c.t.toFixed(3), c.m.position.toArray().map(v => +v.toFixed(2)), +c.m.material.uniforms.uR.value.toFixed(3), +c.m.material.uniforms.uH.value.toFixed(3)]), rip:ripU, refl:roadU.uReflOn, slide, jump, blockerAt, roam, shoot, runner: () => !!RUN, rig: () => RUN, horde, models: () => Object.keys(MODELS).concat(EZT ? ["trees"] : []).concat(RUN ? ["runner"] : []), kerb: () => ({clutter:clutter.filter(q => q.g.visible).length, props:props.filter(q => q.g.visible).length, reach:buildings.map(b => +(b.reach || 0).toFixed(2))}), info: () => { const i = renderer.info.render; return {calls:i.calls, tris:i.triangles}; }, treeProps: () => props.filter(q => { let f = false; q.g.traverse(o => { if (o.material === leafMat) f = true; }); return f; }).map(q => [q.g.position.x, q.g.position.z, q.g.visible]), ents: () => ents, reskin: () => { buildings.forEach(skin); inters.forEach(setInter); }};
+window.__hogtown = {S, P, vents: () => vents, snd: () => ({bufs:Object.keys(SND.buf), plays:SND.n, ctx:ac && ac.state, amb:SND.amb && +SND.amb.gain.value.toFixed(2), horde:SND.horde && +SND.horde.gain.value.toFixed(2)}), inPuddle, add, splash:(x, z, k, sl) => footSplash(x, z, k || 1, sl), drops:() => drops.length, splashes:() => footSplash.n || 0, crowns:() => crowns.map(c => [c.m.visible, +c.t.toFixed(3), c.m.position.toArray().map(v => +v.toFixed(2)), +c.m.material.uniforms.uR.value.toFixed(3), +c.m.material.uniforms.uH.value.toFixed(3)]), rip:ripU, refl:roadU.uReflOn, slide, jump, blockerAt, roam, shoot, runner: () => !!RUN, rig: () => RUN, horde, models: () => Object.keys(MODELS).concat(EZT ? ["trees"] : []).concat(RUN ? ["runner"] : []), kerb: () => ({clutter:clutter.filter(q => q.g.visible).length, props:props.filter(q => q.g.visible).length, reach:buildings.map(b => +(b.reach || 0).toFixed(2))}), info: () => { const i = renderer.info.render; return {calls:i.calls, tris:i.triangles}; }, treeProps: () => props.filter(q => { let f = false; q.g.traverse(o => { if (o.material === leafMat) f = true; }); return f; }).map(q => [q.g.position.x, q.g.position.z, q.g.visible]), ents: () => ents, reskin: () => { buildings.forEach(skin); inters.forEach(setInter); }};
 
 resize(); for (const b of buildings) skin(b);
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { for (const k in signTex) delete signTex[k]; for (const k in storeTex) delete storeTex[k]; makeBoards(); buildings.forEach(skin); inters.forEach(setInter); });

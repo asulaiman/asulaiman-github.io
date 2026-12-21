@@ -1,0 +1,26 @@
+# Sound
+
+Recorded sound for Hogtown Horde: Freesound CC0 recordings (credits in `img/CREDITS.md`), cut and encoded by `build.py`.
+
+```
+python3 build.py <dir of Freesound HQ previews named <id>.mp3> ../../audio
+```
+
+| File | What it is | In the game |
+|---|---|---|
+| `audio/amb.m4a` | Stereo loop, 28 s: rain on a Toronto street under distant Toronto traffic | Always on, quieter on the title and gone while paused |
+| `audio/horde.m4a` | Stereo loop, 11.5 s: a crowd of zombies groaning | Swells as your lead on the horde shrinks; full when you are caught |
+| `audio/tram.m4a` | A TTC streetcar passing, binaural, recorded in Toronto | Started so its loudest moment lands as you run past a streetcar, panned to its side |
+| `audio/sfx.m4a` + `sfx.json` | Mono sprite of one-shots, several takes each: `step` 8, `splash` 6, `groan` 16, `shot` 4, `thwack` 2, `windup` 2, `hordeSwell`, `tramBell` | See below |
+
+- **Footsteps:** on every footfall the rig detects; a splash instead when the foot is in a puddle; a heavier step on landing a jump.
+- **Zombies:** each zombie within about 40 m groans every 3–6.5 s, panned and attenuated by distance, at most three at once. Hits get a stick thwack and a groan.
+- **Slapshot:** a stick swish on the wind-up; at the strike a real puck crack, layered with a stick slap.
+- **Streetcars:** the bell as one comes into view, then the recorded pass-by.
+
+How it is built:
+- **Loops:** written as a periodic extension (the loop's tail before it, its head after it), so any window of the loop's length is seamless. That holds whatever priming delay the AAC decoder leaves; the game loops between `loopStart` and `loopEnd` from `sfx.json`.
+- **One-shots:** found by onset detection, matched by loudness under a −1 dBFS peak ceiling, faded in and out.
+- **Mix:** game gains are set from measured loudness, with rain about −26 LUFS and footsteps just above it. The recorded buses sit at 1/2.6 to cancel the make-up gain the synth tones need.
+- **Format:** AAC in `.m4a`, which Safari decodes everywhere; Ogg and Opus it does not. About 1.2 MB in all, loaded after the first tap.
+- **Fallback:** without the files (or with `?nosound`), the original synth tones play.

@@ -45,3 +45,42 @@ CC BY-SA 4.0: https://creativecommons.org/licenses/by-sa/4.0/ · CC BY 4.0: http
 
 - `runner.json`: Male_Adult_17 from the Microsoft Rocketbox Avatar Library (github.com/microsoft/Microsoft-Rocketbox), MIT licence (notice above), textures reduced in Blender. Animations (sprint, jump-air, roll, slide, golf-drive used as the slapshot, death-b, hit-chest) from Mesh2Motion (github.com/Mesh2Motion/mesh2motion-app), CC0, retargeted from its UE-style rig to the Rocketbox skeleton in Blender with `tools/rocketbox/rb_retarget.py`.
 - `cyclist_courier.json`, `cyclist_commuter.json`: Male_Adult_04 and Female_Adult_12 from the Microsoft Rocketbox Avatar Library (github.com/microsoft/Microsoft-Rocketbox), MIT licence (notice above), textures reduced in Blender. Posed onto the bike with `tools/cyclist/rider.py`, which solves the pedalling and foot-down clips by inverse kinematics (no third-party animation). The courier bag and the helmet are modelled from scratch.
+
+## Sound
+
+All recorded sound comes from [Freesound](https://freesound.org) and is CC0 (public domain dedication): free for any use, credit not required.
+The game uses Freesound's high-quality previews, cut, looped, levelled and encoded to AAC by `tools/audio/build.py` (files in `audio/`). Thanks to the recordists:
+
+| Freesound | Recording | By | Used for |
+|---|---|---|---|
+| [520953](https://freesound.org/s/520953/) | Rainy Toronto | redpanda69 | rain loop |
+| [451074](https://freesound.org/s/451074/) | street light traffic skyline medium crowd pedestrians +distant metro t | kyles | city loop |
+| [763805](https://freesound.org/s/763805/) | CREAHmn_Crowd Of Zombies Groaning_ShaneVincent_GSC24_XY-AKG214-96k.wav | ShangusBurger | horde loop |
+| [764032](https://freesound.org/s/764032/) | CREAHmn_Crowd Of Zombies Groaning, Increasing Intensity_ShaneVincent_G | ShangusBurger | game-over swell |
+| [616611](https://freesound.org/s/616611/) | 120731 Streetcar pass, binaural, Toronto.wav | TRP | streetcar pass |
+| [497559](https://freesound.org/s/497559/) | 11-1 Tram bell | 16HPanskaWillheimova_Sara | streetcar bell |
+| [575316](https://freesound.org/s/575316/) | run road.wav | taure | footsteps |
+| [861369](https://freesound.org/s/861369/) | Splashing Footsteps Shallow Water | ChristopherJngs | splashes |
+| [531566](https://freesound.org/s/531566/) | puddle footsteps.wav | patchytherat | splashes |
+| [841834](https://freesound.org/s/841834/) | Small Puddle Splash | Robo9418 | splash |
+| [196718](https://freesound.org/s/196718/) | SZ_Zombies_04.wav | PaulMorek | zombie groans |
+| [196719](https://freesound.org/s/196719/) | SZ_Zombies_03.wav | PaulMorek | zombie groans |
+| [196720](https://freesound.org/s/196720/) | SZ_Zombies_02.wav | PaulMorek | zombie groans |
+| [196721](https://freesound.org/s/196721/) | SZ_Zombies_01.wav | PaulMorek | zombie groans |
+| [196722](https://freesound.org/s/196722/) | SZ_Zombies_06.wav | PaulMorek | zombie groans |
+| [196723](https://freesound.org/s/196723/) | SZ_Zombies_05.wav | PaulMorek | zombie groans |
+| [445993](https://freesound.org/s/445993/) | Zombie moan 1 | Breviceps | zombie groans |
+| [445994](https://freesound.org/s/445994/) | Zombie moan 2 | Breviceps | zombie groans |
+| [445995](https://freesound.org/s/445995/) | Zombie moan 3 | Breviceps | zombie groans |
+| [217263](https://freesound.org/s/217263/) | Deep Zombie 3.wav | JarredGibb | zombie groans |
+| [217265](https://freesound.org/s/217265/) | Deep Zombie 1.wav | JarredGibb | zombie groans |
+| [217268](https://freesound.org/s/217268/) | Deep Zombie 6.wav | JarredGibb | zombie groans |
+| [217271](https://freesound.org/s/217271/) | Deep Zombie 9.wav | JarredGibb | zombie groans |
+| [754438](https://freesound.org/s/754438/) | Zombie Groan 0 | OwNathan | zombie groans |
+| [754439](https://freesound.org/s/754439/) | Zombie Groan 1 | OwNathan | zombie groans |
+| [754440](https://freesound.org/s/754440/) | Zombie Groan 2 | OwNathan | zombie groans |
+| [450719](https://freesound.org/s/450719/) | hockey outdoor puck hit board clean cu.flac | kyles | slapshot crack |
+| [813416](https://freesound.org/s/813416/) | Hitting with a hockey stick | Luisa_Sanchez | slapshot slap, puck hit |
+| [816836](https://freesound.org/s/816836/) | hitting with a hockey stick 2 edit | Luisa_Sanchez | puck hit |
+| [802462](https://freesound.org/s/802462/) | Stick - Whoosh 4 (typical stick swing) | Sadiquecat | wind-up |
+| [422512](https://freesound.org/s/422512/) | Swinging staff whoosh (strong) 10.wav | Nightflame | wind-up |
