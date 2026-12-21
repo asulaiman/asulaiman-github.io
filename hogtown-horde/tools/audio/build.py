@@ -97,6 +97,31 @@ S['windup'] = [norm_peak(fade(trim(load(i)), 0.01, 0.12), -3) for i in (802462, 
 S['hordeSwell'] = [norm_peak(fade(load(764032)[int(9 * SR): int(21 * SR)], 0.5, 2.0), -1)]
 S['tramBell'] = [norm_peak(fade(trim(load(497559))[: int(1.6 * SR)], 0.002, 0.4), -2)]
 
+# ---------- step 2: the rest of the game's sounds ----------
+def cut(i, t0, t1, fi=0.003, fo=0.08): w = load(i); return fade(w[int(t0 * SR): int(t1 * SR)], fi, fo)
+def shots(i, thr, gap, L, n=None, pre=0.006, fo=0.1):
+    w = load(i); return [fade(w[max(0, o - int(pre * SR)): o + int(L * SR)], 0.002, fo) for o in onsets(w, thr, gap)][:n]
+S['howl'] = [norm_rms(fade(trim(load(i))[: int(3.6 * SR)], 0.05, 0.8), -20) for i in (558720, 558722, 558724, 558719)]   # far-off yips and howls
+S['yelp'] = [norm_rms(fade(trim(load(452180))[: int(0.9 * SR)], 0.002, 0.3), -18)]
+S['bell'] = [norm_peak(fade(trim(load(i))[: int(1.3 * SR)], 0.001, 0.5), -3) for i in (383595, 323129)]
+S['brake'] = [norm_peak(fade(trim(load(187343)), 0.002, 0.08), -6)]
+S['crash'] = [norm_rms(fade(trim(load(i)), 0.002, 0.25), -16) for i in (534156, 534157, 534158)]
+S['horn'] = [norm_peak(x, -3) for x in shots(457425, -14, 0.9, 0.75, 3, 0.01, 0.12)]
+S['carPass'] = [norm_peak(fade(trim(load(462862)), 0.3, 0.8), -2)]
+S['thunder'] = [norm_peak(cut(744716, 0.5, 8.5, 0.01, 2.5), -1), norm_peak(cut(744720, 4.0, 12.0, 0.3, 2.5), -1), norm_peak(cut(744719, 0.2, 8.0, 0.2, 2.5), -1)]
+S['whoosh'] = [norm_rms(x, -20) for x in [fade(trim(load(494796)), 0.002, 0.1)] + shots(495390, -14, 0.6, 0.45, 5, 0.02, 0.15)]
+S['grunt'] = [norm_rms(fade(trim(load(i)), 0.002, 0.06), -20) for i in (808213, 808215, 808216, 507730)]
+S['skid'] = [norm_rms(fade(trim(load(i))[: int(0.9 * SR)], 0.005, 0.25), -21) for i in (630008, 504379, 504357)]
+S['hurt'] = [norm_rms(fade(trim(load(i)), 0.002, 0.06), -17) for i in (547193, 547201, 547207)]
+S['hit'] = [norm_peak(fade(trim(load(276600))[: int(0.4 * SR)], 0.001, 0.15), -2)]
+S['bite'] = [norm_peak(fade(trim(load(445987)), 0.002, 0.08), -2)]
+S['token'] = [norm_rms(fade(trim(load(i))[: int(0.7 * SR)], 0.001, 0.3), -20) for i in (510731, 510732)]
+S['puckGet'] = [norm_peak(x, -3) for x in shots(118604, -10, 1.0, 0.25, 4, 0.004, 0.1)]
+sip = load(336542); o = onsets(sip, -6, 0.3)[-1]; S['coffee'] = [norm_rms(fade(sip[o - int(0.15 * SR): o + int(0.55 * SR)], 0.02, 0.2), -20)]
+S['chime'] = [norm_peak(fade(trim(load(720572)), 0.002, 0.4), -3)]   # the old TTC subway chime
+S['dry'] = [norm_peak(fade(trim(load(881271))[: int(0.35 * SR)], 0.001, 0.08), -4)]
+meta['carPass'] = {'peak': round(float(np.argmax(env(S['carPass'][0], 50))) / SR, 2)}
+
 gap = np.zeros(int(0.15 * SR), np.float32); parts, t, m = [], 0.15, {}
 parts.append(gap)
 for k, takes in S.items():

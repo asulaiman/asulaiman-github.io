@@ -84,3 +84,39 @@ The game uses Freesound's high-quality previews, cut, looped, levelled and encod
 | [816836](https://freesound.org/s/816836/) | hitting with a hockey stick 2 edit | Luisa_Sanchez | puck hit |
 | [802462](https://freesound.org/s/802462/) | Stick - Whoosh 4 (typical stick swing) | Sadiquecat | wind-up |
 | [422512](https://freesound.org/s/422512/) | Swinging staff whoosh (strong) 10.wav | Nightflame | wind-up |
+| [558720](https://freesound.org/s/558720/) | dogs-howling-yelping-distance-far-02.wav | Gerent | coyote howls |
+| [558722](https://freesound.org/s/558722/) | dogs-howling-yelping-distance-far-07.wav | Gerent | coyote howls |
+| [558724](https://freesound.org/s/558724/) | dogs-howling-yelping-distance-far-05.wav | Gerent | coyote howls |
+| [558719](https://freesound.org/s/558719/) | dogs-howling-yelping-distance-far-03.wav | Gerent | coyote howls |
+| [452180](https://freesound.org/s/452180/) | bark yelp dog small int.flac | kyles | coyote yelp when hit |
+| [383595](https://freesound.org/s/383595/) | bicycle-bell_02.wav | newagesoup | bike bell |
+| [323129](https://freesound.org/s/323129/) | Bicycle_Bell_from_BikeKitchen_Augsburg_09.wav | geraldfiebig | bike bell |
+| [187343](https://freesound.org/s/187343/) | Rubber Shoe Squeak.wav | baidonovan | bike brake squeak |
+| [534156](https://freesound.org/s/534156/) | bicycle crash 4.wav | bouncyballblue | cyclist crash |
+| [534157](https://freesound.org/s/534157/) | bicycle crash 3.wav | bouncyballblue | cyclist crash |
+| [534158](https://freesound.org/s/534158/) | bicycle crash 2.wav | bouncyballblue | cyclist crash |
+| [457425](https://freesound.org/s/457425/) | boedie_alfa_romeo_MiTo_honking_car_horn.wav | boedie | car horn |
+| [462862](https://freesound.org/s/462862/) | Passing Car (Wet road) | Breviceps | car pass-by on wet road |
+| [744716](https://freesound.org/s/744716/) | Thunder 01 | Emulius | thunder |
+| [744720](https://freesound.org/s/744720/) | Thunder 05 | Emulius | thunder |
+| [744719](https://freesound.org/s/744719/) | Thunder 04 | Emulius | thunder |
+| [494796](https://freesound.org/s/494796/) | Jacket/Cloth Rustle 10 | brandondelehoy | lane-switch whoosh |
+| [495390](https://freesound.org/s/495390/) | Foley_Clothes_Jacket_Whoosh_Sequence_Stereo.wav | Nox_Sound | lane-switch and double-jump whoosh |
+| [808213](https://freesound.org/s/808213/) | jump_grunt_01 | arther1974 | jump grunt |
+| [808215](https://freesound.org/s/808215/) | jump_grunt_02 | arther1974 | jump grunt |
+| [808216](https://freesound.org/s/808216/) | jump_grunt_03 | arther1974 | jump grunt |
+| [507730](https://freesound.org/s/507730/) | EffortNoise.wav | Keskaowl | jump grunt |
+| [630008](https://freesound.org/s/630008/) | SLIDING ON GRAVEL.wav | trexlasso | slide skid |
+| [504379](https://freesound.org/s/504379/) | Boots Gravel Feet Slide  1_9 | Joao_Janz | slide skid |
+| [504357](https://freesound.org/s/504357/) | Boots Gravel Feet Slide  1_4 | Joao_Janz | slide skid |
+| [547193](https://freesound.org/s/547193/) | Voice_AdultMale_PainGrunts_14.wav | MrFossy | hurt grunt |
+| [547201](https://freesound.org/s/547201/) | Voice_AdultMale_PainGrunts_03.wav | MrFossy | hurt grunt |
+| [547207](https://freesound.org/s/547207/) | Voice_AdultMale_PainGrunts_05.wav | MrFossy | hurt grunt |
+| [276600](https://freesound.org/s/276600/) | body_hit.wav | insanity54 | hit thud |
+| [445987](https://freesound.org/s/445987/) | Horror / Zombie - Biting on bones | Breviceps | zombie bite |
+| [510731](https://freesound.org/s/510731/) | Coin dropped on table 4 | HoseNoseSounds | TTC token pickup |
+| [510732](https://freesound.org/s/510732/) | Coin dropped on table 3 | HoseNoseSounds | TTC token pickup |
+| [118604](https://freesound.org/s/118604/) | air hockey smack.WAV | krb21 | puck pickup |
+| [336542](https://freesound.org/s/336542/) | Taking a sip | giddster | Tim Hortons sip |
+| [720572](https://freesound.org/s/720572/) | Old Toronto Subway Chime | chungus43A | new-district chime (TTC subway) |
+| [881271](https://freesound.org/s/881271/) | Empty Weapon Dry Fire | Qvantor | out of pucks |
