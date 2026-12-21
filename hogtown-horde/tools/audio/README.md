@@ -11,8 +11,8 @@ python3 build.py <dir of Freesound HQ previews named <id>.mp3> ../../audio
 | `audio/amb.mp4` | Stereo loop, 28 s: rain on a Toronto street under distant Toronto traffic | Always on, quieter on the title and gone while paused |
 | `audio/horde.mp4` | Stereo loop, 11.5 s: a crowd of zombies groaning | Swells as your lead on the horde shrinks; full when you are caught |
 | `audio/tram.mp4` | A TTC streetcar passing, binaural, recorded in Toronto | Started so its loudest moment lands as you run past a streetcar, panned to its side |
-| `audio/drone.mp4` | Stereo loop, 30 s: a dark drone (music bed) | Under the whole run, a little louder as the horde closes; quieter on the title and results screens |
-| `audio/drums.mp4` | Stereo loop, 64 beats at 140 bpm: cinematic chase drums | Silent while your lead is big, rising as the horde closes in; cut when you are caught |
+| `audio/drone.mp4` | Stereo loop, 30 s: a dark drone (music bed) | Under the whole run (well above the rain: it is bass-heavy, so it needs the level to carry on phone speakers), louder as the horde closes; quieter on the title and results screens |
+| `audio/drums.mp4` | Stereo loop, 64 beats at 140 bpm: cinematic chase drums | Always on in a run, driving harder (to over twice the level) as the horde closes in; cut when you are caught |
 | `audio/sfx.mp4` + `sfx.json` | Mono sprite of one-shots, several takes each: `step` 8, `splash` 6, `groan` 16, `shot` 4, `thwack` 2, `windup` 2, `hordeSwell`, `tramBell`, plus `howl` 4, `yelp`, `bell` 2, `brake`, `crash` 3, `horn` 3, `carPass`, `thunder` 3, `whoosh` 6, `grunt` 4, `skid` 3, `hurt` 3, `hit`, `bite`, `token` 2, `puckGet` 4, `coffee`, `chime`, `stinger`, `dry` | See below |
 
 - **Footsteps:** on every footfall the rig detects; a splash instead when the foot is in a puddle; a heavier step on landing a jump.
