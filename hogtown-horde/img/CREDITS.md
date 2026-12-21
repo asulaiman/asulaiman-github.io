@@ -120,3 +120,7 @@ The game uses Freesound's high-quality previews, cut, looped, levelled and encod
 | [336542](https://freesound.org/s/336542/) | Taking a sip | giddster | Tim Hortons sip |
 | [720572](https://freesound.org/s/720572/) | Old Toronto Subway Chime | chungus43A | new-district chime (TTC subway) |
 | [881271](https://freesound.org/s/881271/) | Empty Weapon Dry Fire | Qvantor | out of pucks |
+| [674735](https://freesound.org/s/674735/) | Atmosphere_Drone_Dark_Loop_Stereo.wav | Nox_Sound | music: dark drone loop |
+| [877282](https://freesound.org/s/877282/) | cinematic_drum_loop_shortsword_140 | harrisonlace | music: chase drums (rise as the horde closes in) |
+| [725225](https://freesound.org/s/725225/) | Plucked Horror Stinger | zombieallen | game-over stinger |
+| [735365](https://freesound.org/s/735365/) | Small Dog Cry | haulaway | coyote yelp when hit |
