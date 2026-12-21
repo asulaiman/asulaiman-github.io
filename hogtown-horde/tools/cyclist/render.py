@@ -27,6 +27,12 @@ if clip == 'Stop' and rig:
     for o in list(sc.objects):
         if o.parent is None and o is not piv and o.type in ('MESH', 'ARMATURE', 'EMPTY'): o.parent = piv
     piv.rotation_euler.y = -rig['stopLean']
+if clip == 'Fall' and rig:                                                                  # the bike tips onto its left side as the game does it
+    piv = bpy.data.objects.new('tip', None); sc.collection.objects.link(piv)
+    for o in list(sc.objects):
+        if o.parent is None and o is not piv and o.type in ('MESH', 'EMPTY') and not (o.name.startswith('Rider') or o.parent == rig): o.parent = piv
+    piv.rotation_euler.y = -math.radians(82) * min(1.0, FRAME / 24 / rig.get('fallTip', 0.45)) ** 2
+    if os.environ.get('WIDE'): P_WIDE = True
 w = sc.world = bpy.data.worlds.new('w'); w.use_nodes = True; w.node_tree.nodes['Background'].inputs[0].default_value = (0.05, 0.06, 0.07, 1)
 def light(kind, loc, energy, col, size=1.0):
     d = bpy.data.lights.new(kind, kind); d.energy = energy; d.color = col
@@ -38,7 +44,7 @@ bpy.ops.mesh.primitive_plane_add(size=20); fl = sc.objects[-1] if False else bpy
 m = bpy.data.materials.new('floor'); m.use_nodes = True; b = m.node_tree.nodes['Principled BSDF']; b.inputs['Base Color'].default_value = (0.09, 0.09, 0.1, 1); b.inputs['Roughness'].default_value = 0.7; fl.data.materials.append(m)
 cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); sc.collection.objects.link(cam); sc.camera = cam; cam.data.lens = 50
 P = {'side': ((4.2, 0, 1.0), (0, 0, 0.95)), 'three': ((3.0, 2.8, 1.7), (0, 0, 0.9)), 'front': ((0.3, 4.4, 1.1), (0, 0, 0.9)), 'top': ((1.4, -1.2, 2.6), (0, 0, 0.5)),
-     'left': ((-3.6, 0, 0.85), (0, 0, 0.8)), 'back': ((-1.6, -3.4, 1.3), (0, 0, 0.75)), 'close': ((1.3, 0.9, 1.0), (0, 0.1, 0.55))}
+     'left': ((-3.6, 0, 0.85), (0, 0, 0.8)), 'back': ((-1.6, -3.4, 1.3), (0, 0, 0.75)), 'close': ((1.3, 0.9, 1.0), (0, 0.1, 0.55)), 'wide': ((3.4, 4.6, 2.4), (-0.4, 0.7, 0.4)), 'wfront': ((-0.3, 5.6, 1.6), (-0.4, 0.7, 0.45))}
 loc, tgt = P[VIEW]; cam.location = loc; cam.rotation_euler = (Vector(tgt) - Vector(loc)).to_track_quat('-Z', 'Y').to_euler()
 sc.render.engine = 'CYCLES'; sc.cycles.samples = SAMPLES; sc.cycles.use_denoising = False; sc.cycles.device = 'CPU'; sc.render.resolution_x = 1280; sc.render.resolution_y = 800
 sc.view_settings.view_transform = 'Filmic' if 'Filmic' in [i.identifier for i in sc.view_settings.bl_rna.properties['view_transform'].enum_items] else 'AgX'

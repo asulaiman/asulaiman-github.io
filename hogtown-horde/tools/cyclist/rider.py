@@ -173,6 +173,68 @@ for name, frames, fn in (('Ride', 25, lambda f: ride(2 * math.pi * f / 24)), ('S
         if name == 'Stop' and 0 < f < 12: continue
         fn(f); key(f)
     act.use_fake_user = True; acts.append(act); ad.action = None; print('CLIP', name)
+
+# ---------- Fall: knocked off by a puck ----------
+# The game tips the bike onto its left side over FALL_TIP seconds (angle = 82 deg * (t / FALL_TIP)^2). The rider goes with it for a
+# quarter second, is thrown forward and left, braces with the left arm, lands on the left shoulder and hip ahead of the front wheel,
+# and rolls onto the back with the knees up. Limbs blend ride -> fling -> sprawl; the whole body is carried by the root bone (the pelvis), and every
+# frame from the impact on is dropped onto the road by the skinned mesh's lowest vertex.
+FALL_TIP, FALL_N = 0.45, 37
+def snap(): return {pb.name: (pb.rotation_quaternion.copy(), pb.location.copy()) for pb in PB}
+def put(a, b=None, w=0.0):
+    for pb in PB:
+        qa, la = a[pb.name]
+        if b is None: pb.rotation_quaternion, pb.location = qa, la
+        else: qb, lb = b[pb.name]; pb.rotation_quaternion = qa.slerp(qb, w); pb.location = la.lerp(lb, w)
+    upd()
+def point(n, child, d, k=1.0):
+    cd = (hd(child) - hd(n)).normalized(); q = Quaternion((1, 0, 0, 0)).slerp(cd.rotation_difference(d.normalized()), k); rot_about(n, q)
+def relax_fingers():
+    for pb in PB:
+        if 'Finger' in pb.name: pb.matrix_basis = Matrix.Identity(4)
+    upd()
+ride(0); P_RIDE = snap()
+# fling: still seated, legs on the pedals, the left arm shoots out and down to break the fall, the right flies up, head turns to the road
+for nm, d, k in (('L', V((-0.85, 0.35, -0.4)), 1.0), ('R', V((0.55, 0.35, 0.75)), 1.0)):
+    point(f'Bip01 {nm} UpperArm', f'Bip01 {nm} Forearm', d, k); point(f'Bip01 {nm} Forearm', f'Bip01 {nm} Hand', d + V((0, 0.25, 0.15)), 0.8)
+relax_fingers()
+rot_about('Bip01 Neck', Quaternion(V((0, 1, 0)), math.radians(-18))); rot_about('Bip01 Head', Quaternion(V((0, 0, 1)), math.radians(14)))
+P_FLING = snap()
+# sprawl, built upright and laid down by the root: hips and knees flexed (the left more), arms out with soft elbows, head turned
+reset()
+for nm, th, ca, sp in (('L', 55, -80, 12), ('R', 28, -38, -8)):
+    rot_about(f'Bip01 {nm} Thigh', Quaternion(V((1, 0, 0)), math.radians(th))); rot_about(f'Bip01 {nm} Thigh', Quaternion(V((0, 1, 0)), math.radians(sp)))
+    rot_about(f'Bip01 {nm} Calf', Quaternion(V((1, 0, 0)), math.radians(ca)))
+    rot_about(f'Bip01 {nm} Foot', Quaternion(V((1, 0, 0)), math.radians(25)))
+for nm, ab, el in (('L', 34, -50), ('R', -24, 32)):
+    rot_about(f'Bip01 {nm} UpperArm', Quaternion(V((0, 1, 0)), math.radians(ab))); rot_about(f'Bip01 {nm} Forearm', Quaternion(V((0, 0, 1)), math.radians(el)))
+rot_about('Bip01 Spine1', Quaternion(V((1, 0, 0)), math.radians(-8))); rot_about('Bip01 Neck', Quaternion(V((1, 0, 0)), math.radians(-10)))
+rot_about('Bip01 Head', Quaternion(V((0, 0, 1)), math.radians(-30)))
+P_LAND = snap()
+Ry = lambda d: Quaternion(V((0, 1, 0)), math.radians(d)); Rx = lambda d: Quaternion(V((1, 0, 0)), math.radians(d))
+QK = [(0, Quaternion()), (6, Ry(-28) @ Rx(-6)), (10, Ry(-62) @ Rx(-16)), (14, Ry(-96) @ Rx(-10)), (21, Rx(62) @ Ry(-92)), (28, Rx(86) @ Ry(-90)), (36, Rx(88) @ Ry(-89))]
+PK = [(0, V((0, 0, 0))), (6, V((0, 0.12, 0))), (10, V((-0.45, 0.75, 0))), (14, V((-0.5, 1.15, 0))), (21, V((-0.55, 1.4, 0))), (28, V((-0.55, 1.5, 0))), (36, V((-0.55, 1.52, 0)))]
+def track(K, f, mix):
+    for (f0, a), (f1, b) in zip(K, K[1:]):
+        if f0 <= f <= f1: u = (f - f0) / (f1 - f0); return mix(a, b, u * u * (3 - 2 * u))
+    return K[-1][1]
+def low():
+    dg = bpy.context.evaluated_depsgraph_get(); ev = mesh.evaluated_get(dg); me = ev.to_mesh(); z = min((mesh.matrix_world @ v.co).z for v in me.vertices); ev.to_mesh_clear(); return z
+act = bpy.data.actions.new('Fall'); ad.action = act; root = PB['Bip01 Pelvis']
+for f in range(FALL_N):
+    if f <= 5: put(P_RIDE, P_FLING, (f / 5) ** 0.7)
+    elif f <= 17: u = (f - 5) / 12; put(P_FLING, P_LAND, u * u * (3 - 2 * u))
+    else: put(P_LAND)
+    anchor = hd('Bip01 Pelvis'); Q = track(QK, f, lambda a, b, u: a.slerp(b, u)); D = track(PK, f, lambda a, b, u: a.lerp(b, u))
+    t = f / 24; tip = math.radians(82) * min(1.0, t / FALL_TIP) ** 2
+    tip = min(tip, math.radians(82) * (6 / 24 / FALL_TIP) ** 2)                               # rides the tipping bike about the tyre contact line
+    P = Quaternion(V((0, 1, 0)), -tip) @ anchor + D                                           # until it lets go (frame 6), then is thrown clear
+    root.matrix = Matrix.Translation(P) @ Q.to_matrix().to_4x4() @ Matrix.Translation(-anchor) @ root.matrix; upd()
+    z = low()
+    if f >= 14 or z < 0: root.matrix = Matrix.Translation(V((0, 0, -z + 0.004))) @ root.matrix; upd()   # on the road from the impact on
+    elif 7 <= f < 14: root.matrix = Matrix.Translation(V((0, 0, -(z) * ((f - 6) / 8) ** 0.9))) @ root.matrix; upd()  # falling the rest of the way
+    key(f)
+act.use_fake_user = True; acts.append(act); ad.action = None; arm['fallTip'] = FALL_TIP; print('CLIP Fall')
 for a in acts: t = ad.nla_tracks.new(); t.name = a.name; t.strips.new(a.name, 0, a)
 reset()
 arm['seat'] = round(SEAT, 4); arm['stopLean'] = round(LAM, 4); arm['stopPhase'] = round(STOP_PHASE, 4); arm['kind'] = KIND

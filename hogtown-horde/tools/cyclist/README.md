@@ -48,11 +48,17 @@ Clips on each rider:
 - `Ride`: 25 frames, one crank turn. Crank angle = 2π·t/duration, with the right crank up at 0.
 - `Stop`: waiting at a crossing. The right foot stays on the pedal at `stopPhase` (60°), the hips slide forward off the saddle, and the left toe is on the road.
 
+- `Fall`: 37 frames (1.5 s), knocked off by a puck. The rider tips with the bike for a quarter second, is thrown forward and left with the left
+  arm out to brace, lands on the left shoulder and hip ahead of the front wheel, and rolls onto the back with the knees up. The limbs blend
+  ride → fling → sprawl, the pelvis carries the whole body, and every frame from the impact on is dropped onto the road by the mesh's lowest vertex.
+  The bike is not in the clip: the game tips it onto its left side over `fallTip` seconds (82° × (t / fallTip)²); `render.py` does the same with `CLIP=Fall`.
+
 The rider armature `Rider` carries glTF extras:
 - `seat`: seatpost exposure for this rider's leg length;
 - `stopLean`: the lean angle at a stop. The game applies it to the bike and rider together;
 - `stopPhase`;
-- `kind`.
+- `kind`;
+- `fallTip`: how long the bike takes to tip over in the `Fall` clip.
 
 In the game (`buildCyclistModel` and `cycPose` in `index.html`):
 - **Bike:** the frame is tinted per cyclist. The seat is moved along `u` by the rider's `seat` minus `seat0`, and the wheel radius and gearing come from the extras.

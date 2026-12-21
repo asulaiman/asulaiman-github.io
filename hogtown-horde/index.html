@@ -238,12 +238,21 @@ function tone(f, d, type, vol, to) {
   o.type = type || 'square'; o.frequency.setValueAtTime(f, n);
   if (to) o.frequency.exponentialRampToValueAtTime(to, n + d);
   g.gain.setValueAtTime(vol || 0.06, n); g.gain.exponentialRampToValueAtTime(0.0001, n + d);
-  o.connect(g).connect(ac.destination); o.start(n); o.stop(n + d + 0.02);
+  o.connect(g).connect(out); o.start(n); o.stop(n + d + 0.02);
 }
-function initAudio() {
-  if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
-  try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { ac = null; }
+let out = null; // master bus: a limiter and make-up gain, so phone speakers get a usable level without clipping
+function initAudio() { // called from every tap, click and key press: phones only let audio start (or restart) inside a user gesture
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {} // iOS 17+: play through the silent switch, like a game
+  if (!ac) {
+    try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { ac = null; return; }
+    const lim = ac.createDynamicsCompressor(); lim.threshold.value = -10; lim.knee.value = 6; lim.ratio.value = 12; lim.attack.value = 0.002; lim.release.value = 0.15;
+    out = ac.createGain(); out.gain.value = 2.6; out.connect(lim).connect(ac.destination);
+  }
+  if (ac.state !== 'running') { ac.resume().catch(() => {}); // 'suspended' or iOS's 'interrupted' (a call, a notification, another app)
+    const b = ac.createBuffer(1, 1, 22050), s = ac.createBufferSource(); s.buffer = b; s.connect(ac.destination); s.start(0); } // older iOS unlocks only on a sound started in the gesture
 }
+for (const ev of ['pointerdown', 'touchend', 'keydown']) addEventListener(ev, initAudio, {capture:true, passive:true});
+document.addEventListener('visibilitychange', () => { if (!document.hidden && ac && ac.state !== 'running') ac.resume().catch(() => {}); });
 
 /* ---------- renderer ---------- */
 let renderer;
@@ -745,7 +754,7 @@ function splashSound(k) {
   const n = ac.currentTime, src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); src.buffer = noiseBuf;
   f.type = 'bandpass'; f.Q.value = 0.8; f.frequency.setValueAtTime(rnd(1500, 2300), n); f.frequency.exponentialRampToValueAtTime(650, n + 0.2);
   g.gain.setValueAtTime(0.0001, n); g.gain.exponentialRampToValueAtTime(0.045 * k, n + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, n + 0.22);
-  src.connect(f).connect(g).connect(ac.destination); src.start(n, Math.random() * 0.1); src.stop(n + 0.24);
+  src.connect(f).connect(g).connect(out); src.start(n, Math.random() * 0.1); src.stop(n + 0.24);
   tone(rnd(150, 210), 0.08, 'sine', 0.02 * k, 80); // the low slap of the sole
 }
 function stepSplash(dt, dz) {
@@ -1770,9 +1779,10 @@ function buildCyclistModel(g, o) {
   bike.traverse(q => { if (q.isMesh && q.material.name === 'Frame') q.material = tinted(q.material, o.col || 0x2a6ea8); });
   rider.traverse(q => { if (!q.isMesh) return; const n = q.material.name; if (n === 'Helmet' && o.helmet) q.material = tinted(q.material, o.helmet); if (n === 'Bag' && o.top) q.material = tinted(q.material, o.top); });
   const seat = bike.getObjectByName('Seat'); if (seat) seat.position.addScaledVector(CYC_U, (R.ud.seat || CYC_SEAT0) - CYC_SEAT0);   // saddle height for this rider
-  const mix = new T.AnimationMixer(rider), ride = R.clips.Ride && mix.clipAction(R.clips.Ride), stop = R.clips.Stop && mix.clipAction(R.clips.Stop);
+  const mix = new T.AnimationMixer(rider), ride = R.clips.Ride && mix.clipAction(R.clips.Ride), stop = R.clips.Stop && mix.clipAction(R.clips.Stop), fall = R.clips.Fall && mix.clipAction(R.clips.Fall);
+  if (fall) { fall.setLoop(T.LoopOnce, 1); fall.clampWhenFinished = true; }
   for (const a of [ride, stop]) if (a) { a.play(); a.timeScale = 0; }
-  const c = g.userData.cyc = {mix, ride, stop, lean, wf:bike.getObjectByName('WheelF'), wr:bike.getObjectByName('WheelR'), crank:bike.getObjectByName('Crank'), pl:bike.getObjectByName('PedalL'), pr:bike.getObjectByName('PedalR'),
+  const c = g.userData.cyc = {mix, ride, stop, fall, bike, fallTip:R.ud.fallTip || 0.45, lean, wf:bike.getObjectByName('WheelF'), wr:bike.getObjectByName('WheelR'), crank:bike.getObjectByName('Crank'), pl:bike.getObjectByName('PedalL'), pr:bike.getObjectByName('PedalR'),
     stopLean:R.ud.stopLean || 0.1, stopPhase:R.ud.stopPhase || 1.05, phi:Math.random() * 6.28, w:1};
   cycPose(c, 0, 0);
 }
@@ -1981,12 +1991,13 @@ function puff(x, y, z, color, n, sp) {
 function reset() {
   for (const e of ents) drop(e); for (const s of shots) scene.remove(s.m); for (const p of parts) scene.remove(p.m);
   ents = []; shots = []; parts = []; clearSplash();
-  Object.assign(S, {mode:'play', dist:0, speed:11, slow:1, gap:70, sinceHit:9, pucks:3, kills:0, tokens:0, shake:0, cool:0, banner:2.8, lastD:-1, dying:0, nextRow:20});
+  Object.assign(S, {mode:'play', dist:0, speed:11, slow:1, gap:70, sinceHit:9, pucks:3, kills:0, bumps:0, tokens:0, shake:0, cool:0, banner:2.8, lastD:-1, dying:0, nextRow:20});
   Object.assign(P, {lane:1, x:0, y:0, vy:0, ground:true, jumps:0, slide:0, slideDur:0, slideHold:false, slideQ:-9, inv:0, swing:0, shotT:0, shotFired:true, phase:0});
   for (const b of buildings) skin(b); inters.forEach(setInter);
   $('title').hidden = true; $('over').hidden = true; $('hud').hidden = false; $('pause').textContent = 'Pause';
 }
-const score = () => Math.floor(S.dist) + S.kills * 25 + S.tokens * 10;
+const BUMP_PTS = 40; // a cyclist knocked off with a puck
+const score = () => Math.floor(S.dist) + S.kills * 25 + (S.bumps || 0) * BUMP_PTS + S.tokens * 10;
 function hurt(dmg, bite) {
   if (P.inv > 0) return;
   S.gap -= dmg; P.inv = 1.0; S.slow = 0.55; S.sinceHit = 0; S.shake = REDUCED ? 0 : 0.3;
@@ -2177,7 +2188,10 @@ function update(dt) {
       else { const u = e.mesh.userData, ph = S.t * 17 + e.ph; u.legs[0].rotation.x = Math.sin(ph) * 0.95; u.legs[1].rotation.x = Math.sin(ph + 0.5) * 0.95; u.legs[2].rotation.x = Math.sin(ph + 2.6) * 0.95; u.legs[3].rotation.x = Math.sin(ph + 3.1) * 0.95; u.body.position.y = Math.abs(Math.sin(ph)) * 0.07; u.body.rotation.x = Math.sin(ph) * 0.06; }
     } else if (e.type === 'cyclist' && e.down) { // knocked down by a puck: the bike and rider tip over away from you, skid to a stop, the wheels freewheel down
       const t = e.down += dt, k = Math.min(1, t / 0.42), c = e.mesh.userData.cyc;
-      e.mesh.rotation.x = -1.42 * k * k + (k >= 1 ? Math.sin(Math.min(1, (t - 0.42) / 0.25) * Math.PI) * 0.06 : 0);
+      if (c && c.fall) { // the rider's Fall clip (rider.py) is thrown clear while the bike tips onto its left side on the clip's timing
+        const kb = Math.min(1, t / c.fallTip); c.bike.rotation.z = 1.43 * kb * kb + (kb >= 1 ? Math.sin(Math.min(1, (t - c.fallTip) / 0.2) * Math.PI) * 0.05 : 0);
+        c.fall.time = Math.min(t, c.fall.getClip().duration);
+      } else e.mesh.rotation.x = -1.42 * k * k + (k >= 1 ? Math.sin(Math.min(1, (t - 0.42) / 0.25) * Math.PI) * 0.06 : 0);
       e.x += e.skid * dt; e.skid *= Math.exp(-5 * dt); e.mesh.position.x = e.x;
       if (c) { const a = e.spin * dt; if (c.wf) c.wf.rotation.x -= a; if (c.wr) c.wr.rotation.x -= a * 0.7; e.spin *= Math.exp(-1.1 * dt); c.mix.update(0); }
     } else if (e.type === 'cyclist') {
@@ -2214,8 +2228,9 @@ function update(dt) {
     }
     for (const e of ents) if (e.type === 'coyote' && !e.flee && !s.gone && Math.abs(e.x - s.x) < 0.8 && s.z < e.z + 0.9 && s.z > e.z - 2.2) { e.flee = e.x >= 0 ? 1 : -1; e.hit = true; s.gone = true; puff(e.x, 0.6, e.z, 0xc4b494, 6, 2); tone(900, 0.18, 'sawtooth', 0.05, 1500); }
     for (const e of ents) if (e.type === 'cyclist' && !e.down && !s.gone && Math.abs(e.x) < 9 && Math.abs(e.x - s.x) < 1 && s.z < e.z + 0.7 && s.z > e.z - 2.2) { // a puck knocks a cyclist off the bike
-      e.down = 0.001; e.flee = true; e.hit = true; s.gone = true; e.skid = (e.go && !(e.stopT > 0) ? e.vx * 0.35 : 0); e.spin = e.go && !(e.stopT > 0) ? Math.abs(e.vx) / CYC_WR : 4;
-      puff(e.x, 0.9, e.z, 0xb8bcc4, 8, 2.4); tone(1700, 0.05, 'triangle', 0.05); tone(150, 0.22, 'square', 0.06, 70); toast('Cyclist down!'); }
+      e.down = 0.001; e.flee = true; e.hit = true; s.gone = true; S.bumps = (S.bumps || 0) + 1; const c = e.mesh.userData.cyc;
+      if (c && c.fall) { c.lean.rotation.z = 0; if (c.ride) c.ride.setEffectiveWeight(0); if (c.stop) c.stop.setEffectiveWeight(0); c.fall.reset(); c.fall.play(); c.fall.paused = false; c.fall.timeScale = 0; c.fall.setEffectiveWeight(1); c.fall.time = 0; } e.skid = (e.go && !(e.stopT > 0) ? e.vx * 0.35 : 0); e.spin = e.go && !(e.stopT > 0) ? Math.abs(e.vx) / CYC_WR : 4;
+      puff(e.x, 0.9, e.z, 0xb8bcc4, 8, 2.4); tone(1700, 0.05, 'triangle', 0.05); tone(150, 0.22, 'square', 0.06, 70); toast('Cyclist down! +' + BUMP_PTS); }
     if (s.z < -110) s.gone = true; if (s.gone) scene.remove(s.m);
   }
   shots = shots.filter(s => !s.gone);
