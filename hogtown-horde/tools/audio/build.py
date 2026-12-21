@@ -35,6 +35,10 @@ def norm_rms(a, db, ceil=-1.0):  # to a loudness, but never past the peak ceilin
     return a * (c / pk) if pk > c else a
 def norm_peak(a, db=-1.0): return a * (10 ** (db / 20) / (np.abs(a).max() + 1e-9))
 
+def squash(a, thr_db=-30, ratio=3.0):  # a soft compressor: brings up the quiet body of a sound under its peaks
+    e = np.maximum(env(a, 15), 1e-6); thr = e.max() * 10 ** (thr_db / 20)
+    g = np.where(e > thr, (e / thr) ** (1 / ratio - 1), 1.0); return a * (g[:, None] if a.ndim > 1 else g)
+
 def fade(a, fi=0.004, fo=0.05):
     a = a.copy(); n = len(a); i, o = min(n, int(fi * SR)), min(n, int(fo * SR))
     if i: a[:i] *= np.linspace(0, 1, i)[:, None] if a.ndim > 1 else np.linspace(0, 1, i)
@@ -101,7 +105,7 @@ S['tramBell'] = [norm_peak(fade(trim(load(497559))[: int(1.6 * SR)], 0.002, 0.4)
 def cut(i, t0, t1, fi=0.003, fo=0.08): w = load(i); return fade(w[int(t0 * SR): int(t1 * SR)], fi, fo)
 def shots(i, thr, gap, L, n=None, pre=0.006, fo=0.1):
     w = load(i); return [fade(w[max(0, o - int(pre * SR)): o + int(L * SR)], 0.002, fo) for o in onsets(w, thr, gap)][:n]
-S['howl'] = [norm_rms(fade(trim(load(i))[: int(3.6 * SR)], 0.05, 0.8), -20) for i in (558720, 558722, 558724, 558719)]   # far-off yips and howls
+S['howl'] = [norm_rms(squash(fade(trim(load(i))[: int(3.6 * SR)], 0.05, 0.8), -32, 3), -14) for i in (558720, 558722, 558724, 558719)]   # squashed so it carries over the rain   # far-off yips and howls
 S['yelp'] = [norm_rms(fade(trim(load(452180))[: int(0.9 * SR)], 0.002, 0.3), -18)]
 S['bell'] = [norm_peak(fade(trim(load(i))[: int(1.3 * SR)], 0.001, 0.5), -3) for i in (383595, 323129)]
 S['brake'] = [norm_peak(fade(trim(load(187343)), 0.002, 0.08), -6)]

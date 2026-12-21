@@ -794,7 +794,7 @@ function footSplash(x, z, k, slide) { // k = how hard the foot hits; slide = a s
 let noiseBuf = null;
 function splashSound(k) {
   if (S.muted || !ac) return;
-  if (sfx('splash', {vol:0.8 * Math.min(k, 1.25), rate:1.06 - 0.08 * k})) return;               // recorded splash; the synth below is the fallback
+  if (sfx('splash', {vol:0.4 * Math.min(k, 1.25), rate:1.06 - 0.08 * k})) return;               // recorded splash; the synth below is the fallback
   if (!noiseBuf) { noiseBuf = ac.createBuffer(1, Math.floor(ac.sampleRate * 0.4), ac.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
   const n = ac.currentTime, src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); src.buffer = noiseBuf;
   f.type = 'bandpass'; f.Q.value = 0.8; f.frequency.setValueAtTime(rnd(1500, 2300), n); f.frequency.exponentialRampToValueAtTime(650, n + 0.2);
@@ -2226,7 +2226,8 @@ function update(dt) {
       const U = e.mesh.userData; if (U.mix) { const run = e.fast || e.vs > 2.6, a = play(e.mesh, e.stun > 0 ? 'HitReact' : e.fast && U.act.Run_Arms ? 'Run_Arms' : run ? 'Run' : 'Walk'); if (a) a.timeScale = e.stun > 0 ? 1 : e.fast ? 1.25 : clamp(e.vs / (run ? 3.6 : 1.5), 0.7, 1.7); if (!U.act.HitReact) U.model.rotation.x = e.stun > 0 ? -0.32 * Math.min(1, e.stun * 4) : U.model.rotation.x * 0.8; U.mix.update(e.stun > 0 && !U.act.HitReact ? dt * 0.3 : dt); }
       else { pose(e.mesh.userData.z, e.stun > 0 ? e.ph : S.t * (e.fast ? 14 : 3.8 * clamp(e.vs, 1.2, 4)) + e.ph); if (e.who) e.mesh.userData.z.rotation.x = e.stun > 0 ? 0.35 : 0; }
     } else if (e.type === 'coyote') {
-      if (!e.howled && e.z > -78) { e.howled = true; if (!sfx('howl', {vol:0.6, pan:(e.x - P.x) / 8})) { tone(500, 0.5, 'sine', 0.05, 900); setTimeout(() => tone(880, 0.7, 'sine', 0.04, 560), 380); } toast('Coyotes on the street!'); }
+      if (e.howled && !e.yip && !e.flee && e.z > -26) { e.yip = true; sfx('howl', {vol:1.3, pan:(e.x - P.x) / 6, rate:1.06}); } // again, close by
+      if (!e.howled && e.z > -78) { e.howled = true; if (!sfx('howl', {vol:1.1, pan:(e.x - P.x) / 8})) { tone(500, 0.5, 'sine', 0.05, 900); setTimeout(() => tone(880, 0.7, 'sine', 0.04, 560), 380); } toast('Coyotes on the street!'); }
       if (e.flee) { e.x += e.flee * 9 * dt; e.mesh.position.x = e.x; e.mesh.position.y = 0; e.mesh.rotation.y = Math.PI + Math.atan2(e.flee * 9, 0.6); if (Math.abs(e.x) > 9) e.gone = true; }
       else { const wait = roam(e, dt, true); if (!wait) e.z += e.vs * dt; e.mesh.rotation.y = Math.PI + clamp(Math.atan2(e.lv || 0, Math.max(e.vs, 1)), -0.9, 0.9);
         if (e.hop) { e.hop = Math.max(0, e.hop - dt); e.mesh.position.y = Math.sin(Math.PI * (1 - e.hop / (e.hopDur || 0.5))) * (e.hopH || 1.1); if (!e.hop) e.mesh.position.y = 0; } }

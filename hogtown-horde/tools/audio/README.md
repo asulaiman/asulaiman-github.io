@@ -18,7 +18,7 @@ python3 build.py <dir of Freesound HQ previews named <id>.mp3> ../../audio
 - **Slapshot:** a stick swish on the wind-up; at the strike a real puck crack, layered with a stick slap.
 - **Streetcars:** the bell as one comes into view, then the recorded pass-by.
 - **Runner:** a whoosh on a lane switch, a grunt on the jump (whoosh and grunt on the double jump), a skid on a slide, a dry click when out of pucks. Getting hit is a thud (or a bite) and a pain grunt.
-- **Street:** coyotes howl as they come into view and yelp when hit; cyclists ring their bell, squeak to a stop and crash when knocked down; driving cars honk and pass on the wet road (timed like the streetcar); thunder follows each lightning flash.
+- **Street:** coyotes howl as they come into view and again up close (the howls are compressed so they carry over the rain), and yelp when hit; cyclists ring their bell, squeak to a stop and crash when knocked down; driving cars honk and pass on the wet road (timed like the streetcar); thunder follows each lightning flash.
 - **Pickups:** a TTC token clinks, a puck clacks, a Tim Hortons cup is a sip. A new district plays the old TTC subway chime.
 
 How it is built:
