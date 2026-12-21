@@ -1,10 +1,10 @@
 # Hogtown Horde sound: cuts, loops and encodes the game's audio from Freesound CC0 recordings.
 #   python3 build.py <raw dir of Freesound previews named <id>.mp3> <out dir>
-# Writes AAC (.m4a: Safari decodes it everywhere, Ogg/Opus it does not):
-#   amb.m4a    stereo loop: rain on a Toronto street (redpanda69) under distant Toronto traffic (kyles)
-#   horde.m4a  stereo loop: a crowd of zombies groaning (ShangusBurger), its level follows how close the horde is
-#   tram.m4a   a TTC streetcar passing, binaural, recorded in Toronto (TRP), bell included
-#   sfx.m4a    mono sprite of one-shots, each with several takes; sfx.json maps name -> [[start, duration], ...]
+# Writes AAC in .mp4 (Safari decodes it everywhere, Ogg/Opus it does not; .mp4 rather than .m4a so every host serves it):
+#   amb.mp4    stereo loop: rain on a Toronto street (redpanda69) under distant Toronto traffic (kyles)
+#   horde.mp4  stereo loop: a crowd of zombies groaning (ShangusBurger), its level follows how close the horde is
+#   tram.mp4   a TTC streetcar passing, binaural, recorded in Toronto (TRP), bell included
+#   sfx.mp4    mono sprite of one-shots, each with several takes; sfx.json maps name -> [[start, duration], ...]
 # Levels: one-shots are matched by loudness under a -1 dBFS peak ceiling; the game sets each layer's gain from measured loudness.
 # Loops are written as a periodic extension (pad of the loop's own tail before it and head after it), so any window of the
 # loop's length is seamless whatever priming delay the AAC decoder leaves in; the game loops between loopStart and loopEnd.
@@ -69,10 +69,10 @@ meta = {}
 rain = load(520953, 2); city = load(451074, 2)
 a, ls, le = loop(norm_rms(rain, -24) * 1.0, 20, 28)
 b, _, _ = loop(norm_rms(city, -24), 60, 28)
-save(f'{OUT}/amb.m4a', norm_peak(a + 0.55 * b, -3), '96k'); meta['amb'] = {'loop': [ls, le]}
+save(f'{OUT}/amb.mp4', norm_peak(a + 0.55 * b, -3), '96k'); meta['amb'] = {'loop': [ls, le]}
 hd = load(763805, 2); a, ls, le = loop(norm_rms(hd, -20), 1.6, 11.5, 1.2)
-save(f'{OUT}/horde.m4a', norm_peak(a, -2), '80k'); meta['horde'] = {'loop': [ls, le]}
-tr = load(616611, 2); save(f'{OUT}/tram.m4a', fade(norm_peak(tr, -1.5), 0.3, 1.2), '80k')
+save(f'{OUT}/horde.mp4', norm_peak(a, -2), '80k'); meta['horde'] = {'loop': [ls, le]}
+tr = load(616611, 2); save(f'{OUT}/tram.mp4', fade(norm_peak(tr, -1.5), 0.3, 1.2), '80k')
 e = env(tr.mean(1), 50); meta['tram'] = {'peak': round(float(np.argmax(e)) / SR, 2), 'dur': round(len(tr) / SR, 2)}   # when it is alongside
 
 # ---------- one-shots ----------
@@ -102,5 +102,5 @@ parts.append(gap)
 for k, takes in S.items():
     m[k] = []
     for x in takes: m[k].append([round(t, 4), round(len(x) / SR, 4)]); parts += [x.astype(np.float32), gap]; t += len(x) / SR + 0.15
-save(f'{OUT}/sfx.m4a', np.concatenate(parts), '80k'); meta['sfx'] = m
+save(f'{OUT}/sfx.mp4', np.concatenate(parts), '80k'); meta['sfx'] = m
 json.dump(meta, open(f'{OUT}/sfx.json', 'w'), separators=(',', ':')); print('takes', {k: len(v) for k, v in m.items()})

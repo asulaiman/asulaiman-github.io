@@ -262,7 +262,7 @@ function loadSounds() {
   if (SND.loading || !ac || /[?&]nosound\b/.test(location.search)) return; SND.loading = true;
   const dec = ab => new Promise((ok, no) => { const r = ac.decodeAudioData(ab, ok, no); if (r && r.then) r.then(ok, no); }); // old Safari: callbacks only
   fetch('audio/sfx.json').then(r => r.json()).then(m => { SND.map = m;
-    for (const k of ['sfx', 'amb', 'horde', 'tram']) fetch('audio/' + k + '.m4a').then(r => r.arrayBuffer()).then(dec).then(b => { SND.buf[k] = b; startLoops(); }).catch(e => console.warn('sound ' + k + ' failed', e));
+    for (const k of ['sfx', 'amb', 'horde', 'tram']) fetch('audio/' + k + '.mp4').then(r => r.arrayBuffer()).then(dec).then(b => { SND.buf[k] = b; startLoops(); }).catch(e => console.warn('sound ' + k + ' failed', e));
   }).catch(e => console.warn('recorded sound failed, keeping the synth', e));
 }
 function voice(buf, t0, d, o) { // one buffer slice through gain and pan into the effects bus
