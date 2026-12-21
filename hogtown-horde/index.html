@@ -154,7 +154,7 @@ button:focus-visible{outline:3px solid var(--sodium);outline-offset:2px}
         <dt>Jump</dt><dd>Space or Up. Press again in the air for extra height.</dd>
         <dt>Slide</dt><dd>Down or S, to get under scaffolding.</dd>
         <dt>Shoot</dt><dd>F or X. Slapshots a puck down your lane. Tap on a phone.</dd>
-        <dt>Watch for</dt><dd>Coyotes (jump or shoot), cyclists crossing (switch lanes), and a few famous zombies a puck only stuns.</dd>
+        <dt>Watch for</dt><dd>Coyotes (jump or shoot), cyclists crossing (switch lanes, or knock them off with a puck), and a few famous zombies a puck only stuns.</dd>
         <dt>Pick up</dt><dd>Pucks for ammo, a Tim Hortons coffee to pull away, tokens for points.</dd>
       </dl>
       <div class="namerow"><label for="pname">Runner name</label><input id="pname" type="text" maxlength="16" autocomplete="nickname" spellcheck="false" placeholder="Your name"></div>
@@ -729,7 +729,7 @@ const DROPS = 360, drops = [], dropMesh = new T.InstancedMesh(new T.IcosahedronG
 dropMesh.count = 0; dropMesh.frustumCulled = false; scene.add(dropMesh);
 const _dm = new T.Matrix4(), _dq = new T.Quaternion(), _ds = new T.Vector3(), _dd = new T.Vector3(), _up = new T.Vector3(0, 1, 0);
 function footSplash(x, z, k, slide) { // k = how hard the foot hits; slide = a sliding body throws a low sheet forward and sideways
-  footSplash.n = (footSplash.n || 0) + 1;
+  footSplash.n = (footSplash.n || 0) + 1; footSplash.t = S.t;
   const c = crowns.find(q => q.t > 0.45) || crowns.reduce((a, b) => (a.t > b.t ? a : b)); c.t = 0; c.k = k; c.m.visible = true; c.m.position.set(x, 0.004, z);
   c.m.material.uniforms.uSeed.value = Math.random() * 10;
   const add = (n, s0, s1, h0, h1, v0, v1) => { for (let i = 0; i < n && drops.length < DROPS; i++) { const a = Math.random() * 6.283, hs = rnd(h0, h1) * k, ca = Math.cos(a), sa = Math.sin(a);
@@ -1301,14 +1301,20 @@ const PROPS = [
   g => { cyl(g, 0.04, 3.1, gloss(0x8d95a3), 0, 1.55, 0); box(g, 0.035, 0.52, 0.4, 0xe8e4da, 0, 2.62, 0); box(g, 0.04, 0.16, 0.4, 0xc4221a, 0, 2.8, 0); },                                                                                  // streetcar stop
   g => { box(g, 1.2, 0.03, 1.2, 0x1a1c20, 0, 0.015, 0); const t = makeTree(3, {h:7, r:0.13, leaves:6}); g.add(new T.Mesh(t.wood, barkMat), new T.Mesh(t.leaves, leafMat)); }, // street tree in late autumn
 ].map(f => { const g = new T.Group(); f(g); shadows(g); return g; });
-const steamTex = canvasTex(128, 128, (g) => { for (let i = 0; i < 9; i++) { const x = 64 + (hh(i * 3.1) - 0.5) * 50, y = 64 + (hh(i * 7.7) - 0.5) * 50, r = 26 + hh(i * 2.3) * 22, gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(255,255,255,.34)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); } });
+const steamTex = canvasTex(128, 128, (g) => { // a wisp of value noise under a round fade that reaches zero well inside the edge: no disc, no clipped rim
+  const im = g.createImageData(128, 128), n = (x, y) => { const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy), v = (a, b) => hh(a * 57.1 + b * 13.7);
+    return lerp(lerp(v(xi, yi), v(xi + 1, yi), sx), lerp(v(xi, yi + 1), v(xi + 1, yi + 1), sx), sy); };
+  for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) { const dx = (x - 64) / 58, dy = (y - 64) / 58, r = Math.sqrt(dx * dx + dy * dy), f = Math.max(0, 1 - r); 
+    const nz = 0.5 * n(x / 22, y / 22) + 0.3 * n(x / 11 + 7, y / 11 + 3) + 0.2 * n(x / 5.5 + 2, y / 5.5 + 9), k = (y * 128 + x) * 4;
+    im.data[k] = im.data[k + 1] = im.data[k + 2] = 255; im.data[k + 3] = Math.round(255 * clamp(f * f * (3 - 2 * f) * (nz * 1.5 - 0.25), 0, 1) * 0.85); }
+  g.putImageData(im, 0, 0); });
 const grateMat = new T.MeshStandardMaterial({roughness:0.4, metalness:0.85, envMapIntensity:1.3, map:canvasTex(128, 256, (g) => { g.fillStyle = '#050608'; g.fillRect(0, 0, 128, 256); g.fillStyle = '#5a6068'; for (let x = 3; x < 128; x += 9) g.fillRect(x, 0, 4, 256); g.fillStyle = '#767c86'; for (let y = 0; y < 256; y += 42) g.fillRect(0, y, 128, 5); g.strokeStyle = '#8a9099'; g.lineWidth = 6; g.strokeRect(3, 3, 122, 250); })});
 const vents = [];
 for (let i = 0; i < 4; i++) {
   const g = new T.Group(), side = i % 2 ? 1 : -1, puffs = [];
   const gr = new T.Mesh(PLANE, grateMat); gr.rotation.x = -Math.PI / 2; gr.scale.set(1.15, 3.4, 1); gr.position.set(0, 0.025, 0); g.add(gr);
   for (const dx of [-0.62, 0.62]) box(g, 0.1, 0.05, 3.6, 0x70747c, dx, 0.025, 0); for (const dz of [-1.75, 1.75]) box(g, 1.34, 0.05, 0.1, 0x70747c, 0, 0.025, dz);
-  for (let k = 0; k < 10; k++) { const sm = new T.Sprite(new T.SpriteMaterial({map:steamTex, color:C(0xc6ccd6, 0.62), transparent:true, opacity:0, depthWrite:false})); g.add(sm); puffs.push(sm); }
+  for (let k = 0; k < 10; k++) { const sm = new T.Sprite(new T.SpriteMaterial({map:steamTex, color:C(0xa2a8b0), transparent:true, opacity:0, depthWrite:false, fog:true})); g.add(sm); puffs.push(sm); } // dim grey: steam is lit by the street, it doesn't glow
   g.position.set(side * 5.95, 0, -22 - i * 52); scene.add(g); vents.push({g, puffs, side, ph:i * 0.37});
 }
 const props = [];
@@ -1849,11 +1855,16 @@ function driveRunner(dt) {
   R.mix.update(dt);
 }
 const _fp = new T.Vector3();
-function footStrikes() { // a splash when a foot bottoms out: its ankle stops falling, low to the ground (the rig's own footfalls, not a timer)
-  const R = RUN; if (R.feet.length < 2) return;
-  for (let i = 0; i < 2; i++) { const b = R.feet[i].getWorldPosition(_fp), f = R.fs[i], y = b.y - P.y, dy = y - f.y; R.fmin = Math.min(R.fmin + 0.002, y);
-    if (P.ground && P.slide <= 0 && f.dy < -0.002 && dy >= 0 && f.y < R.fmin + 0.07) { R.steps = (R.steps || 0) + 1; if (inPuddle(b.x, b.z)) footSplash(b.x, b.z, clamp(S.speed / 12, 0.85, 1.3)); }
+function footStrikes(dt) { // a splash when a foot bottoms out: its ankle stops falling, low to the ground (the rig's own footfalls, not a timer)
+  const R = RUN; if (R.feet.length < 2 || !(dt > 0)) return;
+  for (let i = 0; i < 2; i++) { const b = R.feet[i].getWorldPosition(_fp), f = R.fs[i], y = b.y - P.y, dy = y - f.y; R.fmin = Math.min(R.fmin + 0.12 * dt, y);
+    if (dy / dt < -0.25) f.fall = true;                                   // falling: by speed, so a 144 Hz screen's tiny last step before touchdown still counts
+    if (P.ground && P.slide <= 0 && f.fall && dy >= -0.0005 && y < R.fmin + 0.07) { f.fall = false; R.steps = (R.steps || 0) + 1; puddleStep(b.x, b.z, clamp(S.speed / 12, 0.85, 1.3)); }
     f.dy = dy; f.y = y; } }
+function puddleStep(x, z, k) { // a foot that lands at a puddle's edge still clips the water
+  for (const o of [0, -0.25, 0.25]) if (inPuddle(x, z + o)) { footSplash(x, z + o, o ? k * 0.85 : k); return true; }
+  return false;
+}
 function rigHorde() { const zv = RB.filter(k => MODELS[k]); if (!zv.length) return;
   for (const [k, z] of horde.entries()) if (!z.userData.mix) { const zk = zv[k % zv.length]; rigged(z, zk, (RBH[zk] || 1.8) * (0.95 + hh(k * 5.3) * 0.08), 0, Math.PI); z.userData.body.visible = false; play(z, z.userData.act.Run_Arms ? 'Run_Arms' : 'Run'); } }
 function buildCoyote(g) { // lean, long-legged, bushy tail, eyes that catch the light
@@ -1880,7 +1891,7 @@ function buildCyclist(g, o) {
 }
 const DIM = { cone:{hw:0.62, len:0.5, y0:0, y1:0.48, hint:'Jump'}, bin:{hw:0.55, len:0.7, y0:0, y1:0.62, hint:'Jump'}, barrier:{hw:1.0, len:0.4, y0:0, y1:0.68, hint:'Jump'},
   pit:{hw:0.8, len:1.8, y0:-1, y1:0.06, hint:'Jump'}, car:{hw:0.9, len:4.0, y0:0, y1:1.1, hint:'Jump or dodge'}, tram:{hw:1.2, len:15, y0:0, y1:3.4, hint:'Switch lanes'},
-  scaffold:{hw:5.2, len:0.8, y0:1.0, y1:4.5, hint:'Slide'}, zombie:{hw:0.32, len:0.6, y0:0, y1:1.8, hint:'Shoot or dodge'}, coyote:{hw:0.55, len:2.2, y0:0, y1:1.45, hint:'Coyote! Jump or shoot'}, cyclist:{hw:0.95, len:0.5, y0:0, y1:1.7, hint:'Cyclist! Switch lanes'},
+  scaffold:{hw:5.2, len:0.8, y0:1.0, y1:4.5, hint:'Slide'}, zombie:{hw:0.32, len:0.6, y0:0, y1:1.8, hint:'Shoot or dodge'}, coyote:{hw:0.55, len:2.2, y0:0, y1:1.45, hint:'Coyote! Jump or shoot'}, cyclist:{hw:0.95, len:0.5, y0:0, y1:1.7, hint:'Cyclist! Shoot or switch lanes'},
   token:{hw:0.55, len:0.8, y0:-0.5, y1:0.5}, puck:{hw:0.6, len:1, y0:-0.9, y1:0.9}, coffee:{hw:0.6, len:1, y0:-0.9, y1:0.9} };
 function add(type, lane, z, o) {
   o = o || {}; const d = DIM[type], x = type === 'scaffold' ? 0 : LANES[lane], y = o.y || 0;
@@ -2133,11 +2144,12 @@ function update(dt) {
   const tx = LANES[P.lane], step = 15 * dt; P.x += clamp(tx - P.x, -step, step);
   if (!P.ground) {
     P.vy -= 19 * dt; P.y += P.vy * dt;
-    if (P.y <= 0) { P.y = 0; P.vy = 0; P.ground = true; P.jumps = 0; if (S.t - (P.jumpQ || -9) < 0.18) { P.jumpQ = -9; jump(true); } else if (S.t - P.slideQ < 0.7) startSlide(); P.slideQ = -9; }
+    if (P.y <= 0) { P.y = 0; P.vy = 0; P.ground = true; P.jumps = 0; puddleStep(P.x, 0, 1.4); if (S.t - (P.jumpQ || -9) < 0.18) { P.jumpQ = -9; jump(true); } else if (S.t - P.slideQ < 0.7) startSlide(); P.slideQ = -9; }
   }
   if (P.ground && P.slide > 0 && S.t - (P.splashT || 0) > 0.09 && inPuddle(P.x, -0.4)) { P.splashT = S.t; footSplash(P.x, -0.4, 1.25, true); }
   else if (!RUN && P.ground && P.slide <= 0 && (P.stepT = (P.stepT || 0) + dt * S.speed / 11) > 0.3) { // built-in figure: alternate feet on a cadence
     P.stepT = 0; P.foot = -(P.foot || 1); if (inPuddle(P.x + P.foot * 0.12, 0)) footSplash(P.x + P.foot * 0.12, 0, 1); }
+  if (P.ground && P.slide <= 0 && S.t - (footSplash.t || -9) > 0.32 && inPuddle(P.x, 0)) footSplash(P.x, 0, 0.9); // a stride that stepped clean over the water still kicks some up
   stepSplash(dt, dz);
   if (P.slide > 0) { P.slide -= dt; P.slideDur += dt;
     if (P.slide <= 0.08) { // stay low while scaffolding is still overhead or just ahead, or while the key is held
@@ -2163,6 +2175,11 @@ function update(dt) {
         if (e.hop) { e.hop = Math.max(0, e.hop - dt); e.mesh.position.y = Math.sin(Math.PI * (1 - e.hop / (e.hopDur || 0.5))) * (e.hopH || 1.1); if (!e.hop) e.mesh.position.y = 0; } }
       if (e.mesh.userData.mix) { const a = play(e.mesh, 'Run'); if (a) a.timeScale = clamp(e.vs / 6, 0.75, 1.6); e.mesh.userData.mix.update(dt); }
       else { const u = e.mesh.userData, ph = S.t * 17 + e.ph; u.legs[0].rotation.x = Math.sin(ph) * 0.95; u.legs[1].rotation.x = Math.sin(ph + 0.5) * 0.95; u.legs[2].rotation.x = Math.sin(ph + 2.6) * 0.95; u.legs[3].rotation.x = Math.sin(ph + 3.1) * 0.95; u.body.position.y = Math.abs(Math.sin(ph)) * 0.07; u.body.rotation.x = Math.sin(ph) * 0.06; }
+    } else if (e.type === 'cyclist' && e.down) { // knocked down by a puck: the bike and rider tip over away from you, skid to a stop, the wheels freewheel down
+      const t = e.down += dt, k = Math.min(1, t / 0.42), c = e.mesh.userData.cyc;
+      e.mesh.rotation.x = -1.42 * k * k + (k >= 1 ? Math.sin(Math.min(1, (t - 0.42) / 0.25) * Math.PI) * 0.06 : 0);
+      e.x += e.skid * dt; e.skid *= Math.exp(-5 * dt); e.mesh.position.x = e.x;
+      if (c) { const a = e.spin * dt; if (c.wf) c.wf.rotation.x -= a; if (c.wr) c.wr.rotation.x -= a * 0.7; e.spin *= Math.exp(-1.1 * dt); c.mix.update(0); }
     } else if (e.type === 'cyclist') {
       if (!e.go && e.z > -34) { e.go = true; const tHit = Math.max(0.6, -e.z / v); e.vx = clamp(Math.abs(LANES[P.lane] - e.x) / tHit, 3.2, 10) * e.dir; tone(1700, 0.07, 'triangle', 0.05); setTimeout(() => tone(1700, 0.09, 'triangle', 0.05), 130); }
       if (e.go && e.stopX === undefined) { const kc = clamp((S.dist - 600) / 2400, 0, 1); e.stopX = S.dist > 600 && Math.random() < 0.2 + 0.6 * kc ? LANES[Math.random() < 0.6 ? P.lane : Math.floor(Math.random() * 3)] : null; }
@@ -2196,6 +2213,9 @@ function update(dt) {
       else { e.dead = 0.001; e.hit = true; s.gone = true; S.kills++; puff(e.x, 1.2, e.z, 0x8fbf6a, 12, 3); tone(180, 0.2, 'sawtooth', 0.07, 60); }
     }
     for (const e of ents) if (e.type === 'coyote' && !e.flee && !s.gone && Math.abs(e.x - s.x) < 0.8 && s.z < e.z + 0.9 && s.z > e.z - 2.2) { e.flee = e.x >= 0 ? 1 : -1; e.hit = true; s.gone = true; puff(e.x, 0.6, e.z, 0xc4b494, 6, 2); tone(900, 0.18, 'sawtooth', 0.05, 1500); }
+    for (const e of ents) if (e.type === 'cyclist' && !e.down && !s.gone && Math.abs(e.x) < 9 && Math.abs(e.x - s.x) < 1 && s.z < e.z + 0.7 && s.z > e.z - 2.2) { // a puck knocks a cyclist off the bike
+      e.down = 0.001; e.flee = true; e.hit = true; s.gone = true; e.skid = (e.go && !(e.stopT > 0) ? e.vx * 0.35 : 0); e.spin = e.go && !(e.stopT > 0) ? Math.abs(e.vx) / CYC_WR : 4;
+      puff(e.x, 0.9, e.z, 0xb8bcc4, 8, 2.4); tone(1700, 0.05, 'triangle', 0.05); tone(150, 0.22, 'square', 0.06, 70); toast('Cyclist down!'); }
     if (s.z < -110) s.gone = true; if (s.gone) scene.remove(s.m);
   }
   shots = shots.filter(s => !s.gone);
@@ -2233,7 +2253,7 @@ function render() {
   player.position.set(P.x, P.y, 0);
   const now = performance.now(), rdt = S.mode === 'paused' ? 0 : Math.min(0.05, (now - (render.last || now)) / 1000); render.last = now;
   player.visible = !(P.inv > 0 && Math.floor(S.t * 18) % 2) && !(S.mode === 'dying' && S.dying > (RUN ? 9 : 0.7));
-  if (RUN) { driveRunner(rdt); if (S.mode === 'play' && rdt > 0) footStrikes(); } else pose(player, P.phase, {slide:P.slide > 0, air:!P.ground, shot:P.shotT > 0 ? 1 - P.shotT / SHOT_T : -1});
+  if (RUN) { driveRunner(rdt); if (S.mode === 'play' && rdt > 0) footStrikes(rdt); } else pose(player, P.phase, {slide:P.slide > 0, air:!P.ground, shot:P.shotT > 0 ? 1 - P.shotT / SHOT_T : -1});
   blob.position.x = P.x; blob.scale.setScalar(clamp(1 - P.y * 0.25, 0.4, 1));
 
   let hz = lerp(1.5, 13.5, S.gap / 100);
@@ -2323,7 +2343,7 @@ $('mute').addEventListener('click', e => { S.muted = !S.muted; e.currentTarget.t
 document.addEventListener('visibilitychange', () => { if (document.hidden && S.mode === 'play') togglePause(); });
 
 // test hook: lets an automated check read state and jump ahead
-window.__hogtown = {S, P, inPuddle, add, splash:(x, z, k, sl) => footSplash(x, z, k || 1, sl), drops:() => drops.length, splashes:() => footSplash.n || 0, crowns:() => crowns.map(c => [c.m.visible, +c.t.toFixed(3), c.m.position.toArray().map(v => +v.toFixed(2)), +c.m.material.uniforms.uR.value.toFixed(3), +c.m.material.uniforms.uH.value.toFixed(3)]), rip:ripU, refl:roadU.uReflOn, slide, jump, blockerAt, roam, shoot, runner: () => !!RUN, rig: () => RUN, horde, models: () => Object.keys(MODELS).concat(EZT ? ["trees"] : []).concat(RUN ? ["runner"] : []), kerb: () => ({clutter:clutter.filter(q => q.g.visible).length, props:props.filter(q => q.g.visible).length, reach:buildings.map(b => +(b.reach || 0).toFixed(2))}), info: () => { const i = renderer.info.render; return {calls:i.calls, tris:i.triangles}; }, treeProps: () => props.filter(q => { let f = false; q.g.traverse(o => { if (o.material === leafMat) f = true; }); return f; }).map(q => [q.g.position.x, q.g.position.z, q.g.visible]), ents: () => ents, reskin: () => { buildings.forEach(skin); inters.forEach(setInter); }};
+window.__hogtown = {S, P, vents: () => vents, inPuddle, add, splash:(x, z, k, sl) => footSplash(x, z, k || 1, sl), drops:() => drops.length, splashes:() => footSplash.n || 0, crowns:() => crowns.map(c => [c.m.visible, +c.t.toFixed(3), c.m.position.toArray().map(v => +v.toFixed(2)), +c.m.material.uniforms.uR.value.toFixed(3), +c.m.material.uniforms.uH.value.toFixed(3)]), rip:ripU, refl:roadU.uReflOn, slide, jump, blockerAt, roam, shoot, runner: () => !!RUN, rig: () => RUN, horde, models: () => Object.keys(MODELS).concat(EZT ? ["trees"] : []).concat(RUN ? ["runner"] : []), kerb: () => ({clutter:clutter.filter(q => q.g.visible).length, props:props.filter(q => q.g.visible).length, reach:buildings.map(b => +(b.reach || 0).toFixed(2))}), info: () => { const i = renderer.info.render; return {calls:i.calls, tris:i.triangles}; }, treeProps: () => props.filter(q => { let f = false; q.g.traverse(o => { if (o.material === leafMat) f = true; }); return f; }).map(q => [q.g.position.x, q.g.position.z, q.g.visible]), ents: () => ents, reskin: () => { buildings.forEach(skin); inters.forEach(setInter); }};
 
 resize(); for (const b of buildings) skin(b);
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { for (const k in signTex) delete signTex[k]; for (const k in storeTex) delete storeTex[k]; makeBoards(); buildings.forEach(skin); inters.forEach(setInter); });
