@@ -149,8 +149,8 @@ button:focus-visible{outline:3px solid var(--sodium);outline-offset:2px}
 
   <div class="overlay" id="title">
     <div class="card">
-      <div class="blade"><small>Downtown Toronto</small><h1>Hogtown Horde</h1></div>
-      <p id="intro">The city has fallen and the horde is right behind you. Run from Union Station through downtown and north up Yonge to Thornhill. Every stumble lets them close in.</p>
+      <div class="blade"><small>Toronto</small><h1>Hogtown Horde</h1></div>
+      <p id="intro">The city has fallen and the horde is right behind you. Run from Union Station through downtown, north up Yonge to Thornhill, then home through the east end: the Zoo, Scarborough and the Beaches. Every stumble lets them close in.</p>
       <dl class="keys">
         <dt>Switch lanes</dt><dd>Left and Right, or A and D. Swipe sideways on a phone.</dd>
         <dt>Jump</dt><dd>Space or Up. Press again in the air for extra height.</dd>
@@ -215,6 +215,9 @@ const DISTRICTS = [
   {name:'Uptown', street:'Yonge St', streets:['Yonge St','Eglinton Ave W','Roehampton Ave'], car:'', noTram:true, north:true, sky:[104,80,64]}, // Line 5 Eglinton is underground at Yonge
   {name:'North York Centre', street:'Yonge St', streets:['Yonge St','Sheppard Ave W','Park Home Ave'], car:'', noTram:true, north:true, sky:[96,82,70]},
   {name:'Thornhill', street:'Yonge St', streets:['Yonge St','Centre St','Steeles Ave W'], car:'', noTram:true, north:true, sky:[86,84,66]},
+  {name:'Toronto Zoo', street:'Meadowvale Rd', streets:['Meadowvale Rd','Old Finch Ave','Sheppard Ave E'], car:'', noTram:true, woods:1, sky:[82,88,60]}, // the east end brings the loop back round to Union
+  {name:'Scarborough', street:'Kingston Rd', streets:['Kingston Rd','Brimley Rd','Markham Rd'], car:'', noTram:true, woods:2, sky:[100,84,62]},
+  {name:'The Beaches', street:'Queen St E', streets:['Queen St E','Woodbine Ave','Lee Ave'], car:'501 QUEEN', sky:[86,88,80]},
 ];
 const NDIST = DISTRICTS.length;
 const NO_TRAM_MASK = DISTRICTS.reduce((m, d, i) => m + (d.noTram ? Math.pow(2, i) : 0), 0);
@@ -529,6 +532,12 @@ const farN = new T.Group(); farN.visible = false; scene.add(farN);
   for (let i = 0; i < 46; i++) { const x = -620 + i * 28 + hh(i * 5.3) * 12; if (Math.abs(x) < 130) continue; const h = 30 + hh(i * 2.1) * (Math.abs(x) < 300 ? 110 : 50), w = 16 + hh(i + 4) * 16; tw(x, -760 - hh(i * 3.3) * 120, w, w, h, M[i % 4]); }
   for (const x of [-12, 26]) { const b = new T.Mesh(new T.SphereGeometry(1.4, 8, 8), emit(0xff3b2f, 5, true)); b.position.set(x, x < 0 ? 207 : 182, x < 0 ? -780 : -790); farN.add(b); }
 })();
+const farE = [1, 2].map(kind => { // Rouge Valley tree line; behind Scarborough it is broken up by apartment slabs
+  const map = canvasTex(2048, 128, g => { g.clearRect(0, 0, 2048, 128); g.fillStyle = '#fff';
+    if (kind === 2) for (let i = 0; i < 26; i++) { const x = hh(i * 3.7) * 2000, h = 50 + hh(i * 1.9) * 66; g.fillRect(x, 128 - h, 16 + hh(i) * 22, h); }
+    for (let i = 0; i < 620; i++) { const x = i * 3.4, h = 26 + 14 * Math.sin(i * 0.031) + 9 * Math.sin(i * 0.083 + 1) + hh(i * 1.7) * 13, w = 6 + hh(i * 2.3) * 9; g.beginPath(); g.ellipse(x, 128 - h * 0.55, w, h * 0.55, 0, 0, 7); g.fill(); g.fillRect(x - w, 128 - h * 0.5, w * 2, h * 0.5); } }, true);
+  const m = new T.Mesh(new T.CylinderGeometry(620, 620, 84, 48, 1, true, Math.PI * 0.55, Math.PI * 0.9), new T.MeshBasicMaterial({map, transparent:true, fog:false, depthWrite:false, side:T.BackSide}));
+  m.position.y = 36; m.visible = false; m.renderOrder = -1; scene.add(m); return m; });
 /* CN Tower: Y-shaped tapering concrete shaft, main pod with its white radome ring and two lit glass decks,
    the slimmer upper shaft and SkyPod, then the antenna mast; washed in LED colour as it is at night */
 const towerU = {uLed:{value:new T.Color()}, uHaze:{value:new T.Color()}};
@@ -1018,12 +1027,14 @@ const railMat = new T.MeshStandardMaterial({color:C(0x9fc4c8), transparent:true,
 const newKit = h => ({box:[], cyl:[], gd:[], l0:[], l1:[], neon:[], rail:[], single:[], h});
 function groundFront(B) { // how far the street-level part of a kit reaches out towards the kerb (most negative local x below 1.2 m)
   let f = 0; for (const q of B.box.concat(B.cyl)) if (q[1] - q[4] / 2 < 1.2) f = Math.min(f, q[0] - q[3] / 2);
-  for (const q of B.single) { if (!q.geo.boundingBox) q.geo.computeBoundingBox(); const bb = q.geo.boundingBox, sx = q.s ? q.s[0] : 1, sy = q.s ? q.s[1] : 1; if (q.p[1] + bb.min.y * sy < 1.2) f = Math.min(f, q.p[0] + bb.min.x * sx); }
+  for (const q of B.single) { if (q.animal) continue; if (!q.geo.boundingBox) q.geo.computeBoundingBox(); const bb = q.geo.boundingBox, sx = q.s ? q.s[0] : 1, sy = q.s ? q.s[1] : 1; if (q.p[1] + bb.min.y * sy < 1.2) f = Math.min(f, q.p[0] + bb.min.x * sx); }
   return f; }
 const finish = B => ({gfront:groundFront(B), front:B.front || 0, singles:B.single, h:B.h, signs:B.signs || [], shop:!!B.shop, glow:B.glow || 0, photos:B.photos || [], inst:[bake(B.neon, BOX, neonMat, false, 3.4), bake(B.box, BOX, trimRound), bake(B.rail, BOX, railMat), bake(B.cyl, CYL, trimMat), bake(B.gd, PLANE, winMat, true), bake(B.l0, PLANE, litMats[0], true), bake(B.l1, PLANE, litMats[1], true)].filter(Boolean)});
+let ZOO = null; // zoo animals by kind, once models/zoo.json has loaded
 function instKit(k) {
   const g = new T.Group();
-  for (const q of k.singles) { const m = new T.Mesh(q.geo, q.mat); m.position.fromArray(q.p); if (q.s) m.scale.fromArray(q.s); g.add(m); }
+  for (const q of k.singles) { if (q.animal) { if (ZOO) { const m = ZOO[q.animal].clone(); m.position.fromArray(q.p); m.rotation.y = q.ry; g.add(m); (g.userData.animals = g.userData.animals || []).push(m); } continue; }
+    const m = new T.Mesh(q.geo, q.mat || storeMat(q.st, false)); if (q.ry) m.rotation.y = q.ry; m.position.fromArray(q.p); if (q.s) m.scale.fromArray(q.s); g.add(m); }
   for (const b of k.inst) { const m = new T.InstancedMesh(b.geo, b.mat, 0); m.count = b.n; m.instanceMatrix = b.m; if (b.c) m.instanceColor = b.c; m.frustumCulled = false; g.add(m); }
   return g;
 }
@@ -1081,6 +1092,7 @@ function masonry(o) {
       for (let f = 0; f < fl; f++) windowAt(B, gh + f * o.floorH + o.floorH * 0.54, z, bw * 0.52, o.floorH * 0.6, {x:-0.72, frame:o.frame, lit:o.lit, sill:o.trim}); } }
   if (o.pediment) B.cyl.push([-0.08, o.H + 0.35, 0, 1.8, 0.42, 1.8, o.trim, [0, 0, Math.PI / 2]]);
   if (o.tank) { B.cyl.push([4, o.H + 2.6, 2, 1.35, 2.4, 1.35, 0x4a3a2c], [4, o.H + 3.95, 2, 1.5, 0.3, 1.5, 0x2a2420]); for (const dx of [-0.9, 0.9]) for (const dz of [-0.9, 0.9]) B.box.push([4 + dx, o.H + 0.7, 2 + dz, 0.12, 1.4, 0.12, 0x2a2420]); }
+  if (o.extra) o.extra(B);
   return finish(B);
 }
 // a building fronted with a real photograph of Chinatown shopfronts on Dundas St W (see img/CREDITS.md)
@@ -1186,6 +1198,91 @@ function makeBoards() {
 makeBoards();
 const stoneW = wallMat('stone'), brickR = wallMat('brickRed'), brickB = wallMat('brickBrown'), conc = wallMat('concrete'), darkPanel = wallMat('panel', 0x3a4250, 0.5), paleStone = wallMat('stone', 0xd8d2c4);
 const leafA = lam(0x8a4a1c), leafB = lam(0x9a6a22), leafC = lam(0x5a3a1a);
+/* ---------- the east end: zoo enclosures, the Bluffs, the beach. These fronts are open ground, laid edge to edge ---------- */
+const place = (kit, side, at, flush) => Object.assign(kit, {side, at, flush}); // side: -1 left, 1 right; at: which stretch of the district, as fractions
+const grassM = wallMat('concrete', 0x5c7a40, 0.95), sandM = wallMat('concrete', 0xf0dcb0, 0.95), dirtM = wallMat('concrete', 0x9a8460, 0.95), rockM = wallMat('concrete', 0xb0a48e, 0.9);
+const rockGeo = k => geoCache['rock' + k] || (geoCache['rock' + k] = softBox(2.4 + k * 0.5, 1.5 + (k % 2) * 0.7, 2.0 + k * 0.3, 0.62, 3, 0.13));
+const slab = (B, mat, x0, x1, top) => B.single.push({geo:ubox(x1 - x0, 0.2, SLOT), mat, p:[(x0 + x1) / 2, (top || 0.05) - 0.1, 0]});
+const treeAt = (B, seed, h, x, z) => { const t = makeTree(seed, {h, r:h * 0.027, leaves:h < 9 ? 7 : 10}); B.single.push({geo:t.wood, mat:barkMat, p:[x, 0, z]}, {geo:t.leaves, mat:leafMat, p:[x, 0, z]}); };
+const thicketMat = new T.MeshStandardMaterial({vertexColors:true, color:C(0xa8b090), roughness:1, envMapIntensity:0.15});
+const brush = (B, x, h) => { B.single.push({geo:geoCache.thicket || (geoCache.thicket = softBox(2.2, 1.2, SLOT + 0.4, 0.5, 2.5, 0.2, [0x2e4a24, 0x5a5a26, 0x24401f, 0x8a6424, 0x3a5228])), mat:thicketMat, p:[x + 0.8, h * 0.36, 0], s:[1, h * 0.62, 1]}); };
+function rails(B, x, h, col) { for (let k = 0; k < 7; k++) B.cyl.push([x, h / 2, -6 + k * 2, 0.085, h, 0.085, col]); for (const y of [0.35, 0.68, 0.97]) B.box.push([x, h * y, 0, 0.07, 0.11, SLOT, col]); }
+function zooPen(o) { // timber fence, planted verge, the animals on open ground, rocks and forest behind
+  const B = newKit(6), D = 17; slab(B, grassM, -0.2, 3.2); slab(B, o.ground || dirtM, 3.2, D); slab(B, grassM, D, 60, 0.04);
+  rails(B, 0.5, 1.25, 0x7a5a3a); rails(B, 3.4, 1.6, 0x6a4c30);
+  if (o.pool) { B.single.push({geo:ubox(4.2, 0.1, 9), mat:lakeM, p:[6.6, 0.05, 0]}); for (let k = 0; k < 9; k++) B.single.push({geo:rockGeo(k % 3), mat:rockM, p:[k % 2 ? 9.1 : 4.6, 0.0, -4.6 + k * 1.15], s:[0.45, 0.4, 0.55]}); }
+  for (const [kind, x, z, ry] of o.animals) B.single.push({animal:kind, p:[x, 0.05, z], ry});
+  for (const [k, x, z, sc] of o.rocks || [[1, 13, -4.4, 1], [2, 14.2, -2.6, 1.2], [0, 13.4, 5.2, 0.8]]) B.single.push({geo:rockGeo(k), mat:o.rock || rockM, p:[x, 0.45 * sc, z], s:[sc, sc, sc], ry:k * 1.3 + z});
+  brush(B, D + 0.6, 2.6); treeAt(B, o.seed, 12, D + 1.8, o.seed % 2 ? -3 : 3);
+  B.box.push([0.32, 1.05, -3.6, 0.09, 2.1, 0.09, 0x4a3624], [0.32, 1.05, -0.9, 0.09, 2.1, 0.09, 0x4a3624]); B.signs = [{x:0.22, y:1.75, z:-2.25, w:2.9, h:0.56, st:[o.name, '#1d4a2c', '#f4ecd0']}];
+  return finish(B);
+}
+function zooGate(arch) { // stone piers, a log beam with the name across it, ticket booths under shingle roofs behind
+  const B = newKit(8), W = SLOT; slab(B, wallMat('stone', 0xb8b0a0), -0.2, 13); slab(B, grassM, 13, 60, 0.04);
+  for (const k of [-1, 1]) { B.single.push({geo:ubox(1.5, 5.2, 1.5), mat:wallMat('stone', 0xc8b89c), p:[1.6, 2.6, k * 5.6]}); B.box.push([1.6, 5.32, k * 5.6, 1.8, 0.26, 1.8, 0x5a4a38]); B.neon.push([0.8, 3.6, k * 5.6, 0.12, 0.4, 0.22, 0xffd8a0]); }
+  for (const y of [5.75, 7.35]) B.cyl.push([1.6, y, 0, 0.22, 13.2, 0.22, 0x6a4a2c, [Math.PI / 2, 0, 0]]); for (let k = 0; k < 7; k++) B.cyl.push([1.6, 6.55, -5.4 + k * 1.8, 0.1, 1.5, 0.1, 0x5a3e26]);
+  B.signs = [{x:1.3, y:6.55, z:0, w:8.6, h:1.62, st:['Toronto Zoo', '#1d4a2c', '#f4ecd0']}];
+  for (const z of [-4, 0, 4]) { B.single.push({geo:ubox(2.6, 2.7, 2.5), mat:wallMat('clap', 0x9a7a54), p:[8, 1.35, z]}, {geo:gableGeo(3.3, 1.2, 3.4), mat:lam(0x3a3028), p:[8, 2.7, z]}); glassAt(B, 6.68, 1.65, z, 1.5, 1.1, 1); }
+  for (const z of [-2, 2]) B.box.push([7, 0.55, z, 0.06, 1.0, 1.2, 0x8a9098]);
+  if (arch) { for (const y of [7.6, 9.5]) B.cyl.push([-8.15, y, 0, 0.2, 20.6, 0.2, 0x6a4a2c, [0, 0, Math.PI / 2]]); for (const k of [-1, 1]) B.cyl.push([-8.15 + k * 9.75, 7.4, 0, 0.24, 4.6, 0.24, 0x5a3e26]); // and once more across the road, facing the runner
+    B.box.push([-8.15, 8.55, 0.05, 9.2, 1.74, 0.12, 0x14301c]); B.single.push({geo:PLANE, st:['Toronto Zoo', '#1d4a2c', '#f4ecd0'], p:[-8.15, 8.55, 0.13], s:[8.8, 1.6, 1]}); }
+  brush(B, 13.4, 2.4); treeAt(B, 5, 12, 14.4, -4.2); treeAt(B, 8, 11, 15, 3.8); return finish(B);
+}
+function pavilion(name, seed) { // low concrete walls under big overlapping timber roofs with lit glazing in the gables
+  const B = newKit(9), SB = 4.5, D = BD, wood = 0x6a4a30; slab(B, grassM, -0.2, 22);
+  B.single.push({geo:ubox(D, 3.4, 12.4), mat:wallMat('concrete', 0xa89880), p:[SB + D / 2, 1.7, 0]}, {geo:gableGeo(8.6, 4.4, D + 2.4), mat:lam(0x43372c), p:[SB + D / 2 - 0.4, 3.4, -2.6]}, {geo:gableGeo(7.0, 3.2, D + 1.2), mat:lam(0x4c4034), p:[SB + D / 2, 3.4, 3.6]});
+  for (let k = 0; k < 6; k++) { const z = -5.2 + k * 2.08; glassAt(B, SB, 1.7, z, 1.6, 2.5, 0.9); B.box.push([SB - 0.1, 1.7, z + 1.04, 0.3, 3.4, 0.22, wood]); }
+  for (const [z, w, h, x] of [[-2.6, 8.6, 4.4, SB - 1.62], [3.6, 7.0, 3.2, SB - 0.62]]) { const a = Math.atan2(h, w / 2), l = Math.hypot(h, w / 2); for (const k of [-1, 1]) B.box.push([x, 3.4 + h / 2, z + k * w / 4, 0.2, 0.36, l + 0.3, wood, [k * a, 0, 0]]); glassAt(B, x - 0.0, 3.4 + h * 0.3, z, w * 0.34, h * 0.42, 1); }
+  B.box.push([SB - 1.7, 0.08, -2.6, 3.4, 0.1, 3, 0x6a6862]); B.signs = [{x:SB - 1.76, y:3.55, z:-2.6, w:5.4, h:0.7, st:[name, '#1d4a2c', '#f4ecd0']}];
+  B.single.push({geo:hedgeGeo(5), mat:hedgeMat, p:[2.6, 0.5, 3.8]}); treeAt(B, seed, 8, 1.9, 5.6); treeAt(B, seed + 2, 12, 20, -2); return finish(B);
+}
+function woods(seed) { const B = newKit(8); slab(B, grassM, -0.2, 60); rails(B, 0.5, 1.1, 0x6a5238); brush(B, 8.6, 2.2); treeAt(B, seed, 12, 4.4, -3.4); treeAt(B, seed + 1, 10.5, 5.6, 3.2); return finish(B); }
+const lakeM = new T.MeshStandardMaterial({color:C(0x24505f), roughness:0.34, metalness:0.1, envMapIntensity:0.55, normalMap:tile(5, g => { g.fillStyle = '#888'; g.fillRect(0, 0, 256, 256); }, g => { const im = g.createImageData(256, 256), t = Math.PI / 128;
+  for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) { const k = (y * 256 + x) * 4, v = 128 + 34 * Math.sin(x * t * 3 + 1.4 * Math.sin(y * t * 2)) + 22 * Math.sin(x * t * 7 + y * t * 2 + 1) + 14 * Math.sin(y * t * 5 - x * t * 4); im.data[k] = im.data[k + 1] = im.data[k + 2] = v; im.data[k + 3] = 255; } g.putImageData(im, 0, 0); }, 1.6).nm});
+const bluffMat = new T.MeshStandardMaterial({vertexColors:true, map:SURF.concrete.map, normalMap:SURF.concrete.nm, normalScale:new T.Vector2(1.6, 1.6), roughness:0.97, envMapIntensity:0.45});
+const loopNoise = (u, v, per, s) => { const a = Math.floor(u), b = Math.floor(v), fu = u - a, fv = v - b, m = x => ((x % per) + per) % per, h = (x, y) => hh(m(x) * 13.7 + y * 57.3 + s * 7.9), su = fu * fu * (3 - 2 * fu), sv = fv * fv * (3 - 2 * fv); // value noise that wraps every per cells in u
+  return lerp(lerp(h(a, b), h(a + 1, b), su), lerp(h(a, b + 1), h(a + 1, b + 1), su), sv); };
+function bluffGeo(seed) { // an eroded clay face: sharp buttresses between gullies, ledges in the strata and scree at the foot; every slot shares its edges, the middle is its own
+  const nz = 84, nt = 54, cap = 4, pos = [], col = [], uv = [], idx = [], c = new T.Color(), sand = C(0xd2bd92), dark = C(0x8f7c5c), green = C(0x46602e);
+  const both = (f, win) => lerp(f(0), f(seed), win);
+  for (let j = 0; j <= nt + cap; j++) for (let i = 0; i <= nz; i++) { const q = i / nz, z = SLOT * (q - 0.5), win = clamp(Math.min(q, 1 - q) * 5, 0, 1), t = Math.min(1, j / nt);
+    const top = both(k => 13 + 8 * loopNoise(q * 4, 0.5, 4, k + 3) + 1.6 * loopNoise(q * 14, 0.5, 14, k + 5), win), y = top * t;
+    const warp = both(k => loopNoise(q * 6, y * 0.22, 6, k + 11), win) - 0.5, gully = both(k => { const r = v => 1 - Math.abs(2 * v - 1); return 2.6 * Math.pow(r(loopNoise(q * 5 + warp * 0.5, y * 0.05, 5, k + 1)), 1.6) + 1.1 * r(loopNoise(q * 12 + warp, y * 0.12, 12, k + 2)); }, win);
+    const fine = both(k => 0.5 * loopNoise(q * 28, y * 1.1, 28, k + 6) + 0.28 * loopNoise(q * 56, y * 2.4, 56, k + 7), win), ledge = 0.35 * Math.abs(((y * 0.42 + warp * 0.5) % 1 + 1) % 1 - 0.5);
+    const x = 12.2 + 6.4 * Math.pow(t, 1.15) - 3.4 * Math.pow(1 - t, 4) + (gully - 1.6) * Math.min(1, 0.25 + 1.6 * t) * (1 - 0.35 * t) + fine + ledge + (j > nt ? (j - nt) * 6 : 0);
+    pos.push(x, y + (j > nt ? 0.15 : 0), z); uv.push(z, y);
+    const band = loopNoise(0.5, y * 1.15 + warp * 0.8, 1, 9), k = clamp(0.3 * gully / 2 + 0.45 * band - 0.08 + 0.35 * (fine - 0.35), 0, 1); c.copy(sand).lerp(dark, k);
+    c.lerp(green, j >= nt ? 1 : clamp((both(k => loopNoise(q * 9, y * 0.5, 9, k + 8), win) * 0.42 - t) * 7, 0, 0.9)); col.push(c.r * 2.7, c.g * 2.7, c.b * 2.6); }
+  for (let j = 0; j < nt + cap; j++) for (let i = 0; i < nz; i++) { const a = j * (nz + 1) + i, b = a + nz + 1; idx.push(a, a + 1, b, a + 1, b + 1, b); }
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new T.Float32BufferAttribute(col, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); return g;
+}
+function bluffs(seed) { const B = newKit(8); slab(B, grassM, -0.2, 14); rails(B, 0.6, 1.15, 0x6a5a48); B.single.push({geo:bluffGeo(seed), mat:bluffMat, p:[0, 0, 0]});
+  if (seed % 2) treeAt(B, seed + 6, 8, 4.6, 3.6); else B.single.push({geo:rockGeo(seed % 3), mat:rockM, p:[6.4, 0.3, -2.5]}, {geo:rockGeo(1), mat:rockM, p:[7.4, 0.2, 1.5], s:[0.6, 0.6, 0.6]});
+  if (seed === 2) { B.box.push([0.4, 1.1, 1.6, 0.09, 2.2, 0.09, 0x4a3624], [0.4, 1.1, 4.4, 0.09, 2.2, 0.09, 0x4a3624]); B.signs = [{x:0.3, y:1.85, z:3, w:3.0, h:0.58, st:['Scarborough Bluffs', '#1c4f7a', '#fff']}]; }
+  return finish(B); }
+function beach(kind) { // park verge, the boardwalk, sand, then Lake Ontario out to the fog
+  const B = newKit(8), white = 0xf0ece2; slab(B, grassM, -0.2, 6.4, 0.08); slab(B, sandM, 6.4, 19, 0.05); B.single.push({geo:ubox(230, 0.06, SLOT), mat:lakeM, p:[134, 0.03, 0]});
+  for (let k = 0; k < 28; k++) B.box.push([8.6, 0.16, -SLOT / 2 + 0.25 + k * 0.5, 3.4, 0.08, 0.46, k % 3 ? 0x8f7c62 : 0x7d6b54]);
+  for (let k = 0; k < 7; k++) B.box.push([19.1 + 0.3 * Math.sin(k * 2.4), 0.09, -6 + k * 2, 0.6, 0.04, 2.1, 0xeaf2f0, [0, 0.16 * Math.sin(k * 1.9), 0]], [21.4 + 0.5 * Math.sin(k * 1.7), 0.07, -6 + k * 2, 0.22, 0.04, 1.5, 0xb8ccd0, [0, 0.2 * Math.sin(k * 2.9), 0]]);
+  if (kind !== 1) treeAt(B, kind * 4 + 3, kind ? 8.5 : 11, 3.4, -4.4);
+  { const z = 2.6; B.box.push([5.6, 0.5, z, 0.5, 0.07, 1.8, 0x7a5a3a], [5.35, 0.85, z, 0.07, 0.42, 1.8, 0x7a5a3a]); for (const k of [-0.75, 0.75]) B.box.push([5.6, 0.25, z + k, 0.45, 0.5, 0.08, 0x2a2c30]); } // bench looking out over the lake
+  if (kind === 1) { // the Leuty lifeguard station: a white clapboard boathouse with a lookout on its roof
+    const X = 14.6, cl = wallMat('clap', white), roof = lam(0x4a4e50), hip = (r, h) => { const g = new T.ConeGeometry(r * 1.4142, h, 4, 1).toNonIndexed(); g.rotateY(Math.PI / 4); g.computeVertexNormals(); return g; };
+    B.single.push({geo:ubox(6.4, 2.9, 5.6), mat:cl, p:[X, 1.95, 0]}, {geo:hip(1, 1), mat:roof, p:[X, 4.2, 0], s:[3.9, 1.7, 3.5]}, {geo:ubox(2.3, 2.4, 2.3), mat:cl, p:[X, 5.4, 0]}, {geo:hip(1, 1), mat:roof, p:[X, 7.15, 0], s:[1.65, 1.1, 1.65]});
+    B.box.push([X, 0.35, 0, 7.6, 0.3, 6.8, 0x8a7a62], [X, 4.45, 0, 3.3, 0.1, 3.3, white]); for (const a of [-1, 1]) for (const c of [-1, 1]) B.box.push([X + a * 1.6, 4.85, c * 1.6, 0.08, 0.8, 0.08, white]); for (const a of [-1, 1]) B.box.push([X + a * 1.6, 5.22, 0, 0.06, 0.07, 3.2, white], [X, 5.22, a * 1.6, 3.2, 0.07, 0.06, white]);
+    windowAt(B, 2.1, -1.6, 1.1, 1.2, {x:X - 3.2, frame:0xb3221a, lit:1}); windowAt(B, 2.1, 1.6, 1.1, 1.2, {x:X - 3.2, frame:0xb3221a, lit:1}); windowAt(B, 5.75, 0, 1.5, 0.9, {x:X - 1.15, frame:0xb3221a, lit:1}); B.box.push([X - 3.24, 1.6, 0, 0.1, 2.2, 1.0, 0xb3221a]); B.cyl.push([X, 8.6, 0, 0.04, 2.2, 0.04, white]); B.box.push([X, 9.35, 0.45, 0.03, 0.5, 0.9, 0xc4221a]); }
+  if (kind === 3) for (let k = 0; k < 6; k++) B.single.push({geo:rockGeo(k % 3), mat:rockM, p:[16.5 + k * 2.1, 0.25, -3 + 0.5 * Math.sin(k * 2)], s:[0.9, 0.7, 0.8], ry:k * 1.7}); // a stone groyne
+  if (kind === 2) { const X = 16.5; for (const a of [-0.7, 0.7]) for (const c of [-0.6, 0.6]) B.box.push([X + a, 1.1, c, 0.1, 2.2, 0.1, white]); B.box.push([X, 2.2, 0, 1.5, 0.1, 1.4, white], [X - 0.65, 2.75, 0, 0.08, 1.0, 1.3, 0xc4221a]); // lifeguard chair, and canoes pulled up on the sand
+    ['canoeA', 'canoeB'].forEach((n, k) => B.single.push({geo:canoeGeo(), mat:gloss([0xc4401c, 0x2a7a5a][k]), p:[12.4 + k * 1.5, 0.12, -3.8 + k * 0.5], ry:0.2 - k * 0.35})); }
+  return finish(B);
+}
+const canoeGeo = () => { if (geoCache.canoe) return geoCache.canoe; const pos = [], idx = [], n = 20, m = 10; // upturned hull
+  for (let i = 0; i <= n; i++) for (let j = 0; j <= m; j++) { const u = i / n * 2 - 1, a = Math.PI * j / m, w = 0.44 * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(u), 2.4)), 0.7); pos.push(Math.cos(a) * w, Math.sin(a) * 0.42 * (0.55 + 0.45 * Math.min(1, w / 0.3)) - 0.1 * u * u, u * 2.4); }
+  for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { const a = i * (m + 1) + j, b = a + m + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); }
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return geoCache.canoe = g; };
+const foxTheatre = () => masonry({H:9.6, bays:3, floorH:3.2, wall:brickR, trim:0xd8ccb0, frame:0x1c1e22, lit:0.3, cornice:true, shop:{sign:0x23262e}, extra:B => { // the 1914 cinema, under its marquee
+  B.box.push([-1.05, 5.2, 0, 2.1, 1.15, 6.6, 0xf0e6cc], [-1.05, 4.58, 0, 2.2, 0.1, 6.8, 0xb3221a], [-1.05, 5.82, 0, 2.2, 0.1, 6.8, 0xb3221a]); for (const y of [4.6, 5.8]) B.neon.push([-2.2, y, 0, 0.05, 0.05, 6.8, 0xffb040]);
+  for (let k = 0; k < 14; k++) B.neon.push([-2.0 + (k % 2) * 0.9, 4.5, -3 + k * 0.46, 0.1, 0.04, 0.1, 0xffe0a0]); B.signs = [{x:-2.14, y:5.2, z:0, w:5.4, h:1.0, st:['The Fox', '#8a1016', '#ffe9b0', 'serif']}]; }});
 const KITS = [
   [colonnade, () => masonry({H:22, bays:5, floorH:3.7, wall:stoneW, trim:0x9a9488, frame:0x26282c, lit:0.22, pil:true, cornice:true}), () => masonry({H:28, bays:6, floorH:3.5, wall:paleStone, trim:0x8a8478, frame:0x26282c, lit:0.2, pil:true, cornice:true, tank:true})],
   [() => tower({H:78, mat:facade('#0f1724', '#1d2940', '#aad2f0', 9, 30, 0.12), base:stoneW, fin:0x8d97a6}), () => tower({H:58, mat:facade('#161b24', '#1d2940', '#aad2f0', 8, 24, 0.1), base:darkPanel, fin:0x3a4250}), () => tower({H:66, mat:facade('#33260f', '#6b5220', '#f0be50', 9, 26, 0.3), base:stoneW, fin:0x6a5430})],
@@ -1207,6 +1304,14 @@ const KITS = [
   [() => tower({balc:true, H:118, mat:facade('#101a24', '#1c3040', '#cfe8ff', 9, 40, 0.24), base:darkPanel, fin:0x9aa2b0}), () => tower({balc:true, H:96, mat:facade('#14181f', '#22303e', '#ffe0b0', 8, 32, 0.2), base:stoneW, fin:0x5a6270}),
    () => masonry({H:13, bays:4, floorH:3.2, wall:conc, trim:0x5d6068, frame:0x1c1e22, lit:0.34, ribbon:true, shop:{sign:0x1c1e24, awning:0x8a1c1c}, neon:[0xff5a3a, 0x40d0ff]})],
   [() => plaza({wall:wallMat('concrete', 0xd0c8b8), pylon:0xff4030}), () => plaza({wall:wallMat('panel', 0xb8b0a0), band:0x1c2a3a, pylon:0x40a0ff}), () => houses([0x7a5a48, 0x5e6a5a]), () => tower({balc:true, H:84, mat:facade('#161b24', '#1d2940', '#ffe0b0', 8, 28, 0.2), base:stoneW, fin:0x3a4250})],
+  [() => place(zooGate(true), 1, [0.05, 0.078], true), () => place(zooGate(), -1, [0.05, 0.078], true),
+   ...[{name:'Masai Giraffe', seed:2, animals:[['giraffe', 7.2, -1.8, 2.2], ['giraffe', 11.5, 3.6, -0.6]]}, {name:'White Rhinoceros', seed:5, animals:[['rhino', 7.4, 0.8, 0.5], ['rhino', 12, -3.2, 2.6]]}, {name:'Amur Tiger', seed:9, ground:grassM, animals:[['tiger', 6.0, 0.6, 0.35], ['tiger', 9.8, -3.0, 2.5]]},
+     {name:'Grizzly Bear', seed:12, ground:grassM, animals:[['grizzly', 6.4, 1.4, 2.6], ['grizzly', 9.6, -2.8, 0.6]]}, {name:'Polar Bear', seed:15, pool:true, animals:[['polar', 10.6, 1.6, 0.4], ['polar', 11.6, -2.8, 2.7]], rock:wallMat('concrete', 0xd8dce0, 0.9)}].map(o => () => place(zooPen(o), 0, null, true)),
+   () => place(pavilion('African Rainforest Pavilion', 3), 0, null, true), () => place(woods(4), 0, null, true)],
+  [() => plaza({wall:wallMat('concrete', 0xc8b8a0), pylon:0xffb030}), () => plaza({wall:wallMat('brickBrown'), band:0x5a1c1c, pylon:0x40d080}), () => houses([0x8a6a50, 0x9a8a70]),
+   () => tower({balc:true, H:46, mat:facade('#2a2622', '#3a3630', '#ffdca8', 8, 15, 0.26), base:conc, fin:0x9a9080}), ...[1, 2, 3].map(k => () => place(bluffs(k), -1, [0.45, 0.93], true))],
+  [() => masonry({H:9.4, bays:4, floorH:3.0, wall:brickR, trim:0xd8ccb0, frame:0xe8e4da, lit:0.42, cornice:true, shop:{sign:0x1c3a4a, awning:0x1f5a7a}}), () => masonry({oriel:true, H:10.2, bays:3, floorH:3.0, wall:brickB, trim:0xe0d8c8, frame:0xe8e4da, lit:0.42, cornice:true, shop:{sign:0x23262e, awning:0x2f6a4a}}),
+   () => houses([0x7aa0b0, 0xe0c890]), () => houses([0xc8d0c0, 0xb86a50]), () => place(foxTheatre(), 1, [0.2, 0.228]), ...[0, 2, 3].map(k => () => place(beach(k), -1, [0.3, 0.97], true)), () => place(beach(1), -1, [0.55, 0.578], true)],
 ].map(list => list.map(f => f()));
 // storefront names, lettered in each shop's familiar colours
 const STORES = [
@@ -1226,7 +1331,12 @@ const STORES = [
   [['Empress Walk', '#101216', '#fff'], ['Meridian Arts Centre', '#0c1c3a', '#f2c84a', 'serif'], ['North York Central Library', '#1c2a1c', '#f2e6c8', 'serif'], ['H Mart', '#d0141c', '#fff'], ['Owl of Minerva', '#1a1a1a', '#f2c84a'],
    ['Tim Hortons', '#c8102e', '#fff', 'script'], ['Shoppers Drug Mart', '#f4f4f0', '#d0202a'], ['Pizza Pizza', '#f26a1c', '#fff'], ['Cineplex', '#0c1c3a', '#f2c84a'], ['Korean BBQ', '#14081c', '#ff5ac8']],
   [['Centerpoint Mall', '#0c1c3a', '#fff'], ['Galleria Supermarket', '#c8141c', '#fff'], ['Dollarama', '#f2d030', '#1c3f8c'], ['Tim Hortons', '#c8102e', '#fff', 'script'], ['Swiss Chalet', '#c8141c', '#f2d030', 'serif'],
-   ['LCBO', '#12332a', '#fff'], ['Shoppers Drug Mart', '#f4f4f0', '#d0202a'], ['Pizza Pizza', '#f26a1c', '#fff'], ['Canadian Tire', '#d0141c', '#fff'], ['The Promenade', '#1a1a1a', '#f2e6c8', 'serif']]
+   ['LCBO', '#12332a', '#fff'], ['Shoppers Drug Mart', '#f4f4f0', '#d0202a'], ['Pizza Pizza', '#f26a1c', '#fff'], ['Canadian Tire', '#d0141c', '#fff'], ['The Promenade', '#1a1a1a', '#f2e6c8', 'serif']],
+  [],
+  [['Scarborough Town Centre', '#0c1c3a', '#fff'], ['The Real McCoy', '#7a1414', '#f2d36b', 'serif'], ['No Frills', '#f2d030', '#111'], ['Tim Hortons', '#c8102e', '#fff', 'script'], ["Harvey's", '#e06a1c', '#fff'], ['Dollarama', '#f2d030', '#1c3f8c'], ['Shoppers Drug Mart', '#f4f4f0', '#d0202a'],
+   ['Hakka Chinese', '#a8140e', '#f2d36b', 'serif'], ['Roti & Doubles', '#1f6b4a', '#f2d030'], ['Kothu Roti Take-Out', '#5a1c5a', '#f2e6c8'], ['Canadian Tire', '#d0141c', '#fff'], ['Beer Store', '#e06a1c', '#fff']],
+  [['Beacher Cafe', '#1c3a4a', '#f2e6c8', 'serif'], ["Ed's Real Scoop", '#f4e4ec', '#a81c5a', 'script'], ['Garden Gate', '#14081c', '#ff5ac8', 'script'], ['Book City', '#16243c', '#fff', 'serif'], ['Tim Hortons', '#c8102e', '#fff', 'script'], ['Pizza Pizza', '#f26a1c', '#fff'],
+   ['LCBO', '#12332a', '#fff'], ['Boardwalk Bikes', '#1f5a7a', '#fff'], ['Shoppers Drug Mart', '#f4f4f0', '#d0202a']]
 ];
 const storeTex = {}, TAG = {'Tim Hortons':'Always Fresh', 'Pizza Pizza':'967-11-11', 'Swiss Chalet':'Rotisserie & Grill', 'Horseshoe Tavern':'Since 1947', 'Massey Hall':'Est. 1894', "Honest Ed's":'Bargain Centre', 'Second Cup':'Coffee Co.', 'The Bay':'Est. 1670', 'LCBO':'Wine · Beer · Spirits', 'Shoppers Drug Mart':'Pharmacy', 'Eaton Centre':'Toronto', "King's Noodle":'BBQ · Congee · Noodle', 'El Mocambo':'Live Music', 'Global Cheese':'Kensington Market', 'Zanzibar':'Tavern'};
 function storeMat(st, carved) { // a sign face: carved stone, neon tubing on a dark panel, or a backlit cabinet
@@ -1274,14 +1384,17 @@ for (let i = 0; i < NB * 2; i++) {
   g.position.z = 10 - Math.floor(i / 2) * SLOT; scene.add(g); buildings.push(b);
 }
 const CITY_HALL = 1250;
+function kitFor(d, side, f, r) { // kits tied to a side of the street or a stretch of the district win there; the rest fill everywhere else
+  const ok = KITS[d].filter(k => (!k.side || k.side === side) && (!k.at || (f >= k.at[0] && f < k.at[1]))), span = k => k.at ? k.at[1] - k.at[0] : 9, min = Math.min(...ok.map(span)), list = ok.filter(k => span(k) < min + 1e-6);
+  return list[Math.floor(r * list.length)]; }
 function skin(b) {
-  const wd = S.dist - b.g.position.z, d = dIndex(wd), r = hh(b.serial * 1.37 + b.side), kit = KITS[d][Math.floor(r * KITS[d].length)];
-  const ch = Math.floor(wd / LOOP) * LOOP + CITY_HALL, shown = !(b.side < 0 && Math.abs(wd - ch) < 34), kx = 8.15 + r * 0.7;
+  const wd = S.dist - b.g.position.z, d = dIndex(wd), r = hh(b.serial * 1.37 + b.side), kit = kitFor(d, b.side, (((wd % DLEN) + DLEN) % DLEN) / DLEN, r);
+  const ch = Math.floor(wd / LOOP) * LOOP + CITY_HALL, shown = !(b.side < 0 && Math.abs(wd - ch) < 34), kx = 8.15 + (kit.flush ? 0 : r * 0.7);
   if (b.kit) b.g.remove(b.kit);
   b.kit = instKit(kit); b.kit.scale.x = b.side; b.kit.position.x = b.side * kx; b.reach = shown ? kx + kit.gfront : 99; b.kit.visible = shown; b.g.add(b.kit);
   let first = null;
-  b.signs.forEach((sg, i) => { const q = kit.signs[i], list = STORES[d], cab = b.cabs[i]; sg.visible = shown && !!q && (q.carved || list.length > 0); cab.visible = sg.visible && !q.carved; if (!sg.visible) return;
-    const st = q.carved ? ['Union Station', '', '', 'serif'] : list[Math.floor(hh(b.serial * 7.7 + i * 3.3 + b.side) * list.length)]; if (!q.carved) first = first || st;
+  b.signs.forEach((sg, i) => { const q = kit.signs[i], list = STORES[d], cab = b.cabs[i]; sg.visible = shown && !!q && (q.carved || !!q.st || list.length > 0); cab.visible = sg.visible && !q.carved; if (!sg.visible) return;
+    const st = q.st || (q.carved ? ['Union Station', '', '', 'serif'] : list[Math.floor(hh(b.serial * 7.7 + i * 3.3 + b.side) * list.length)]); if (!q.carved && !q.st) first = first || st;
     const w = Math.min(q.w, q.h * 5.4), out = q.carved ? 0.02 : 0.17;
     sg.material = storeMat(st, !!q.carved); sg.scale.set(w, q.h, 1); sg.position.set(b.side * (kx + q.x - out), q.y, q.z);
     cab.scale.set(0.2, q.h + 0.1, w + 0.12); cab.position.set(b.side * (kx + q.x - 0.06), q.y, q.z); });
@@ -1294,6 +1407,11 @@ function skin(b) {
   b.halo.visible = false; if (b.halo.visible) { const hh2 = Math.min(kit.h, 13); b.halo.material.color.copy(C(kit.glow)); b.halo.position.set(b.side * (kx - 1.6), hh2 * 0.5, 0); b.halo.scale.set(17, hh2 * 1.7, 1); }
   b.bill.visible = shown && d === 3 && r > 0.3; if (b.bill.visible) b.bill.material = BILL[b.serial % 4];
 }
+if (T.GLTFLoader && window.MeshoptDecoder && !/[?&]classic\b/.test(location.search)) new T.GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('models/zoo.json', gl => { // zoo animals from Sketchfab, posed and reduced in Blender (tools/zoo)
+  const z = {}; for (const k of ['giraffe', 'rhino', 'tiger', 'grizzly', 'polar']) { const o = gl.scene.getObjectByName('Zoo_' + k); if (!o) return; const g = new T.Group(); o.position.x = o.position.z = 0; g.add(o); z[k] = g;
+    g.traverse(q => { if (!q.isMesh) return; q.castShadow = true; q.receiveShadow = true; const m = q.material; m.envMapIntensity = 0.5; if (m.map) { m.emissiveMap = m.map; if (k === 'tiger') m.emissive.setRGB(0.24, 0.1, 0.03); else m.emissive.setScalar(k === 'polar' ? 0.12 : 0.3); } }); }
+  ZOO = z; for (const b of buildings) if (DISTRICTS[dIndex(S.dist - b.g.position.z)].name === 'Toronto Zoo') skin(b);
+}, undefined, e => console.warn('zoo animals failed, the pens stay empty', e));
 // the two curved towers and the saucer
 const cityHall = new T.Group(); scene.add(cityHall);
 (() => {
@@ -2182,7 +2300,8 @@ function togglePause() {
 
 function scroll(dz) {
   roadTex.offset.y += dz / 16;
-  for (const b of buildings) { b.g.position.z += dz; if (b.g.position.z > 18) { b.g.position.z -= NB * SLOT; b.serial += NB * 2; skin(b); } }
+  for (const b of buildings) { b.g.position.z += dz; if (b.g.position.z > 18) { b.g.position.z -= NB * SLOT; b.serial += NB * 2; skin(b); }
+    const an = b.kit && b.kit.userData.animals; if (an) for (const m of an) m.visible = b.g.position.z > -110; } // beyond that they are lost in the fog
   for (const l of lights) { l.g.position.z += dz; if (l.g.position.z > 14) { l.g.position.z -= 12 * 18; l.serial += 12; const on = l.on = hh(l.serial * 7.1) < 0.8; l.gl.visible = l.pool.visible = l.shaft.visible = on; l.lamp.material = on ? emit(0xfff0dc, 6) : bas(0x3a3a3a); } }
   { const act = lights.filter(l => lampsOn && l.on && l.g.position.z < 9 && l.g.position.z > -64).sort((a, b) => Math.abs(a.g.position.z + 3) - Math.abs(b.g.position.z + 3));
     for (let n = 0; n < 4; n++) { const l = act[n], L = lamps[n]; if (!l) { L.intensity = 0; continue; } const z = l.g.position.z;
@@ -2332,7 +2451,7 @@ function render() {
     const e = S.t - storm.t, f = e < 0.6 ? Math.sin(e / 0.6 * Math.PI) * Math.exp(-e * 4) : 0;
     hemi.intensity = SKY_FILL + f * 1.5; skyMat.uniforms.uFlash.value = f; }
   sigMat.color.copy(Math.sin(S.t * 5) > 0 ? SIG_ON : SIG_OFF); { const k = Math.sin(S.t * 11) > 0; polA.color.copy(k ? POL_R : POL_OFF); polB.color.copy(k ? POL_OFF : POL_B); }
-  { const north = !!DISTRICTS[d].north; far.visible = !north; farN.visible = north; tramWire.visible = !DISTRICTS[d].noTram; roadU.uRoadDist.value = S.dist; }
+  { const north = !!DISTRICTS[d].north, woods = DISTRICTS[d].woods || 0; far.visible = !north && !woods; farN.visible = north; farE.forEach((m, i) => { m.visible = woods === i + 1; m.material.color.copy(fogCol).multiplyScalar(0.42); }); tramWire.visible = !DISTRICTS[d].noTram; roadU.uRoadDist.value = S.dist; }
   far.userData.beacon.visible = Math.sin(S.t * 3) > 0; updateTower(S.t, fogCol); blinkMat.color.copy(Math.sin(S.t * 8) > 0 ? BLINK_ON : BLINK_OFF);
   for (const m of CAR_LAMP.LampBlink || []) m.emissiveIntensity = Math.sin(S.t * 8) > 0 ? 2.4 : 0;                                   // hazards
   { const k = Math.sin(S.t * 11) > 0; for (const m of CAR_LAMP.LampBar || []) { m.emissive.copy(k ? POL_BAR_R : POL_BAR_B); m.emissiveIntensity = 3; } } // red lens, then blue
