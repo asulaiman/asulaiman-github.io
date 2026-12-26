@@ -7,7 +7,7 @@ for every scaffold row in place of the old pipe-and-plank frame.
 |---|---|
 | Towers | Four 48.3 mm standards per side on screw jacks, base plates and sole boards, with ledgers, transoms, sway bracing on every face, couplers at the joints and a ladder in the right tower |
 | Bridge | Two aluminium lattice beams spanning the street, a boarded upper deck (one board missing, one kicked askew), toe boards, guardrails, two caged work lights underneath |
-| Netting | Sheer green debris netting on both faces, folded, with a hole punched in one panel and a torn flap hanging off another |
+| Netting | Sheer safety-orange debris netting on both faces, open enough that foes behind it stay visible, folded, with a hole punched in one panel and a torn flap hanging off another |
 | Lower lift | Hung from the beams on suspension tubes: a boarded lift whose 8-ft OSB fascia carries painted chevrons, a LOW CLEARANCE 1.4 m sign, two flashing amber barricade lamps, sagging caution tape and a board hanging off the end |
 | Sidewalk | OSB hoarding sheets stencilled POST NO BILLS, SIDEWALK CLOSED and DANGER signs, caution tape across the closed sidewalk |
 

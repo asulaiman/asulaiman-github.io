@@ -68,10 +68,10 @@ for y0 in (384, 448):                                                           
 S = grime(S, 0.09, 5); S.save(f'{OUT}/signs.jpg', quality=86)
 
 # debris netting: knitted HDPE, sheer between the ribs, 1 m per tile, with folds and grime so the repeat doesn't show
-g = (40, 92, 64); N = Image.new('RGBA', (512, 512), g + (96,)); nd = ImageDraw.Draw(N)   # the knit is sheer, not open: light passes, the eye mostly doesn't
-for y in range(0, 512, 8): nd.line([0, y, 512, y], fill=g + (240,), width=3)
+g = (236, 122, 44); N = Image.new('RGBA', (512, 512), g + (14,)); nd = ImageDraw.Draw(N)   # safety orange and mostly open: foes beyond the scaffold must read through it
+for y in range(0, 512, 8): nd.line([0, y, 512, y], fill=g + (84,), width=2)
 for x in range(0, 512, 8):
-    for y in range(0, 512, 8): nd.line([x, y, x + 4, y + 4], fill=g + (215,), width=2); nd.line([x + 4, y + 4, x, y + 8], fill=g + (215,), width=2)
+    for y in range(0, 512, 8): nd.line([x, y, x + 4, y + 4], fill=g + (44,), width=1); nd.line([x + 4, y + 4, x, y + 8], fill=g + (44,), width=1)
 r = random.Random(8); sh = Image.new('L', (512, 512), 255); shd = ImageDraw.Draw(sh)
 for _ in range(7): x = r.random() * 512; w = 6 + r.random() * 22; shd.rectangle([x - w, 0, x + w, 512], fill=int(150 + r.random() * 60))   # folds
 for _ in range(25): x, y, s2 = r.random() * 512, r.random() * 512, 10 + r.random() * 50; shd.ellipse([x - s2, y - s2 * 0.5, x + s2, y + s2 * 0.5], fill=int(170 + r.random() * 60))

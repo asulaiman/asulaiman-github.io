@@ -34,8 +34,9 @@ canvas{display:block;width:100%;height:100%;touch-action:none;background:var(--n
 .hud{position:absolute;inset:0;pointer-events:none;font-family:var(--display);text-transform:uppercase}
 .hud > *{position:absolute}
 .dist{top:8px;left:14px;display:flex;flex-direction:column}
+.dist,.enter{text-shadow:0 0 3px #0a111c,0 1px 6px #0a111c,0 0 14px #0a111ccc}
 .dist b{font-size:clamp(30px,6vw,46px);font-weight:800;line-height:1;font-variant-numeric:tabular-nums;text-transform:none}
-.dist span{font-size:14px;font-weight:600;color:var(--fog);letter-spacing:.06em;font-variant-numeric:tabular-nums}
+.dist span{font-size:14px;font-weight:600;color:var(--bone);letter-spacing:.06em;font-variant-numeric:tabular-nums}
 .where{top:10px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px}
 .enter{font-size:14px;font-weight:600;letter-spacing:.1em;color:var(--sodium);white-space:nowrap;transition:opacity .4s}
 .hint{left:50%;top:38%;transform:translateX(-50%);font-size:clamp(22px,5vw,34px);font-weight:800;letter-spacing:.06em;
@@ -51,6 +52,7 @@ canvas{display:block;width:100%;height:100%;touch-action:none;background:var(--n
 .pucks p{margin:0;display:flex;gap:4px}
 .pucks p s{width:11px;height:10px;border-radius:3px;background:var(--rail)}
 .pucks p s.on{background:var(--bone)}
+.pucks.got{outline:2px solid var(--sodium);color:var(--sodium)}.pucks.got p s.on{background:var(--sodium)}
 .top{position:absolute;top:8px;right:8px;display:flex;gap:6px}
 @media (max-width:560px){.where{top:46px}.dist{top:40px}}
 
@@ -315,10 +317,11 @@ T.ShaderChunk.fog_pars_fragment = '#ifdef USE_FOG\n uniform vec3 fogColor; varyi
 T.ShaderChunk.fog_fragment = '#ifdef USE_FOG\n #ifdef FOG_EXP2\n float fogK = fogDensity * fogDepth; float fogFactor = 1.0 - exp(-fogK * fogK * (1.0 + 1.3 * exp(-max(vFogY, 0.0) * 0.16)));\n #else\n float fogFactor = smoothstep(fogNear, fogFar, fogDepth);\n #endif\n gl_FragColor.rgb = mix(gl_FragColor.rgb, skyTint(normalize(vFogDir), fogColor), fogFactor);\n#endif';
 const scene = new T.Scene();
 const camera = new T.PerspectiveCamera(62, 16 / 9, 0.1, 1200);
-scene.fog = new T.FogExp2(0x3e2c3c, 0.013);
-const hemi = new T.HemisphereLight(0x7fb0a6, 0x2a2218, 0.13); scene.add(hemi);
+scene.fog = new T.FogExp2(0x3e2c3c, 0.011);
+const EXPOSURE = 1.6, SKY_FILL = 0.7; // brightness: overall exposure and sky fill, set so obstacles read well before you reach them
+const hemi = new T.HemisphereLight(0x9cc0ba, 0x4a4238, SKY_FILL); scene.add(hemi);
 const storm = {next:9, t:-9};
-const moonLight = new T.DirectionalLight(0xb8dcd2, 0.26); moonLight.position.set(-9, 20, 8); moonLight.target.position.set(0, 0, -12); scene.add(moonLight, moonLight.target);
+const moonLight = new T.DirectionalLight(0xb8dcd2, 0.5); moonLight.position.set(-9, 20, 8); moonLight.target.position.set(0, 0, -12); scene.add(moonLight, moonLight.target);
 const COARSE = matchMedia('(pointer:coarse)').matches;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap;
 moonLight.castShadow = true; moonLight.shadow.mapSize.set(COARSE ? 1024 : 2048, COARSE ? 1024 : 2048);
@@ -332,9 +335,9 @@ if (renderer.capabilities.isWebGL2 && renderer.extensions.get('EXT_color_buffer_
     const rt = new T.WebGLMultisampleRenderTarget(4, 4, {type:T.HalfFloatType, format:T.RGBAFormat, minFilter:T.LinearFilter, magFilter:T.LinearFilter});
     composer = new T.EffectComposer(renderer, rt);
     composer.addPass(new T.RenderPass(scene, camera));
-    bloom = new T.UnrealBloomPass(new T.Vector2(512, 512), 0.5, 0.2, 1.0); composer.addPass(bloom);
+    bloom = new T.UnrealBloomPass(new T.Vector2(512, 512), 0.42, 0.2, 1.7); composer.addPass(bloom);
     finalPass = new T.ShaderPass({
-      uniforms:{tDiffuse:{value:null}, uTime:{value:0}, uDanger:{value:0}, uExposure:{value:0.92}},
+      uniforms:{tDiffuse:{value:null}, uTime:{value:0}, uDanger:{value:0}, uExposure:{value:EXPOSURE}},
       vertexShader:'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader:`uniform sampler2D tDiffuse; uniform float uTime, uDanger, uExposure; varying vec2 vUv;
         float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
@@ -347,7 +350,7 @@ if (renderer.capabilities.isWebGL2 && renderer.extensions.get('EXT_color_buffer_
           c = mix(vec3(lum), c, 0.93);
           c += vec3(-0.014, 0.016, 0.014) * (1.0 - smoothstep(0.0, 0.45, lum)) + vec3(0.03, 0.012, -0.022) * smoothstep(0.45, 1.0, lum);
           c = c * 0.965 + 0.016;
-          c *= 1.0 - smoothstep(0.1, 0.6, r2) * 0.68;
+          c *= 1.0 - smoothstep(0.1, 0.6, r2) * 0.4;
           c.r += uDanger * smoothstep(0.08, 0.5, r2) * 0.55;
           c += (hash(vUv * 917.0 + uTime) - 0.5) * 0.03;
           gl_FragColor = vec4(c, 1.0);
@@ -355,7 +358,7 @@ if (renderer.capabilities.isWebGL2 && renderer.extensions.get('EXT_color_buffer_
     composer.addPass(finalPass);
   } catch (e) { composer = null; }
 }
-if (!composer) { renderer.outputEncoding = T.sRGBEncoding; renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.92; }
+if (!composer) { renderer.outputEncoding = T.sRGBEncoding; renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = EXPOSURE; }
 const shadows = o => o.traverse(m => { if (m.isMesh && m.material.isMeshStandardMaterial && !m.material.alphaTest) m.castShadow = true; });
 
 // puddle reflections: the street rendered from a camera mirrored under the road, at half the screen size (a third on phones)
@@ -1699,9 +1702,10 @@ function nameTag(name) {
 const ZOMBIE_FACE = 0, COYOTE_FACE = Math.PI, MODELS = {}, TOON = /[?&]toon\b/.test(location.search);
 // Microsoft Rocketbox people (MIT), zombified in Blender; ?toon brings back the Quaternius cartoon zombies
 const RB = ['rb_construction', 'rb_police', 'rb_business', 'rb_man', 'rb_woman', 'rb_nurse'], RBH = {rb_woman:1.66, rb_nurse:1.68};
+const FOE_LIFT = k => k === 'coyote' || k === 'rb_nurse' ? 0.08 : 0.4; // pale coats and uniforms already read; dark clothes need the help
 const ZSET = TOON ? ['zombie', 'zombie_chubby', 'zombie_ribcage', 'zombie_arm'] : RB; // rigged models made in Blender; until they arrive (or if they fail) the hand-built figures stand in
 if (T.GLTFLoader && T.SkeletonUtils && !/[?&]classic\b/.test(location.search)) for (const k of ['coyote', ...ZSET]) new T.GLTFLoader().load('models/' + k + '.json', gl => {
-  gl.scene.traverse(m => { if (m.isMesh) { m.frustumCulled = false; if (m.material.isMeshStandardMaterial) { m.material.metalness = 0; m.material.roughness = 0.85; } } });
+  gl.scene.traverse(m => { if (m.isMesh) { m.frustumCulled = false; if (m.material.isMeshStandardMaterial) { m.material.metalness = 0; m.material.roughness = 0.85; if (m.material.map) { m.material.emissiveMap = m.material.map; m.material.emissive.setScalar(FOE_LIFT(k)); } } } });   // foes give back a little of their own colour so they stand out from the dark road
   const box = new T.Box3().setFromObject(gl.scene); let minY = box.min.y;
   if (k.startsWith('rb_')) { // r128 bounds skinned meshes by their bind geometry, so find the ground from the feet in the first walk frame
     const mx = new T.AnimationMixer(gl.scene), w = gl.animations.find(a => a.name === 'Walk'); if (w) { mx.clipAction(w).play(); mx.update(0); }
@@ -1957,6 +1961,19 @@ function add(type, lane, z, o) {
   e.mesh = build(type, o); e.mesh.position.set(x, y, z); if (type !== 'token') shadows(e.mesh); scene.add(e.mesh); ents.push(e); return e;
 }
 function drop(e) { scene.remove(e.mesh); }
+// the first two pucks on the road get a bobbing arrow saying what they are for (each counts once taken or gone by); never again after that
+const PUCK_GET = 2, tipDone = () => SEEN.has('puckTip2'), tipCount = () => seenOnce('puckTip1') || seenOnce('puckTip2'), puckArrow = () => mats.puckArrow || (mats.puckArrow = new T.SpriteMaterial({transparent:true, depthTest:false, depthWrite:false, fog:false, map:canvasTex(512, 512, g => {
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  g.fillStyle = 'rgba(8,12,18,.9)'; g.fillRect(8, 8, 496, 224); g.strokeStyle = '#ffb347'; g.lineWidth = 10; g.strokeRect(8, 8, 496, 224);
+  g.fillStyle = '#fff'; g.font = '800 128px ' + DISP; g.fillText('+' + PUCK_GET + ' PUCKS', 256, 78, 464); g.fillStyle = '#ffb347'; g.font = '800 84px ' + DISP; g.fillText('TO SHOOT', 256, 180, 464);
+  g.beginPath(); g.moveTo(206, 256); g.lineTo(306, 256); g.lineTo(306, 356); g.lineTo(386, 356); g.lineTo(256, 500); g.lineTo(126, 356); g.lineTo(206, 356); g.closePath();
+  g.lineWidth = 18; g.strokeStyle = 'rgba(8,12,18,.9)'; g.stroke(); g.fill(); })}));
+function puckTip(e) {
+  if (!e.tip) { if (tipDone() || e.z < -60 || ents.some(q => q.tip && q.tip.visible && !q.gone)) return;
+    e.tip = new T.Sprite(puckArrow()); e.tip.center.set(0.5, 0); e.tip.renderOrder = 20; e.mesh.add(e.tip); }
+  const sc = clamp(1.7 - e.z * 0.13, 2.2, 6); e.tip.scale.set(sc, sc, 1); e.tip.position.y = 0.4 + Math.abs(Math.sin(S.t * 5)) * 0.14 * sc;   // grows with distance, so it stays readable
+  if (e.z > 0.8 && e.tip.visible) { tipCount(); e.tip.visible = false; }
+}
 function tokens(lane, z, n, arc) { for (let k = 0; k < n; k++) { const u = n > 1 ? k / (n - 1) : 0; add('token', lane, z - k * 1.6, {y: arc ? 0.9 + Math.sin(u * Math.PI) * 1.2 : 0.75}); } }
 const LOWS = ['cone', 'bin', 'barrier', 'pit'];
 const SOLID = {car:1, tram:1, zombie:1, cyclist:1, barrier:2, bin:2, cone:2, pit:2, scaffold:3}; // 2 = low enough for a coyote to leap; 3 = scaffolding: go round the posts, never under or over
@@ -2261,14 +2278,14 @@ function update(dt) {
       const wh = e.mesh.userData.wheels; if (wh) for (const w of wh) w.rotation.x -= e.cv * dt / wh.r; // roll forward (+z) inside the half-turned model
     } else if (e.type === 'tram') tramSound(e, v);
     else if (e.type === 'token') e.mesh.rotation.y += dt * 4;
-    else if (e.type === 'puck' || e.type === 'coffee') { e.mesh.position.y = e.y + Math.sin(S.t * 4 + e.ph) * 0.12; e.mesh.rotation.y += dt * 2; }
+    else if (e.type === 'puck' || e.type === 'coffee') { if (e.type === 'puck') puckTip(e); e.mesh.position.y = e.y + Math.sin(S.t * 4 + e.ph) * 0.12; e.mesh.rotation.y += dt * 2; }
     e.z += dz; e.fr = S.fr; e.mesh.position.z = e.z;
     if (e.hit) continue;
     const pad = e.type === 'scaffold' ? 0 : e.hint ? 0.12 : 0.4, half = e.len / 2 + pad + dz; // scaffolding only counts once the plank is overhead
     if (e.hint && e.z > hintZ && e.z < -3 && !e.flee && (e.type === 'scaffold' || (e.type === 'cyclist' ? e.z > -38 && Math.abs(e.x) < 8 : Math.abs(e.x - LANES[P.lane]) < e.hw + 0.3))) { hintZ = e.z; hint = e.who ? 'Stun or dodge' : e.type === 'zombie' && S.pucks <= 0 ? 'Dodge' : e.hint; }
     if (e.z < -half || e.z > half || Math.abs(P.x - e.x) > e.hw + (e.hint ? 0.18 : 0.4) || P.y >= e.y1 || P.y + ph <= e.y0) continue;
     if (e.type === 'token') { e.hit = e.gone = true; S.tokens++; if (!sfx('token', {vol:0.5, vary:0.08})) tone(1200, 0.07, 'square', 0.03, 1700); }
-    else if (e.type === 'puck') { e.hit = e.gone = true; S.pucks = Math.min(9, S.pucks + 2); if (!sfx('puckGet', {vol:0.5})) tone(700, 0.1, 'square', 0.04, 1000); }
+    else if (e.type === 'puck') { e.hit = e.gone = true; S.pucks = Math.min(9, S.pucks + PUCK_GET); if (e.tip && e.tip.visible) { tipCount(); S.tipFlash = S.t; } toast('+' + PUCK_GET + ' pucks! ' + (COARSE ? 'Tap' : 'F') + ' to shoot'); if (!sfx('puckGet', {vol:0.5})) tone(700, 0.1, 'square', 0.04, 1000); }
     else if (e.type === 'coffee') { e.hit = e.gone = true; S.gap = Math.min(100, S.gap + 30); toast('Tim Hortons! +9 m lead'); P.inv = Math.max(P.inv, 0.4); if (!sfx('coffee', {vol:0.7})) tone(520, 0.25, 'triangle', 0.06, 1040); puff(P.x, 1, 0, 0xffb347, 10, 2.5); }
     else if (e.flee) continue;
     else if (P.inv <= 0) { e.hit = true; hurt(e.type === 'zombie' ? 36 : e.type === 'tram' ? 30 : e.type === 'coyote' ? 22 : 26, e.type === 'zombie' || e.type === 'coyote'); }
@@ -2310,7 +2327,7 @@ function render() {
   if (!REDUCED && S.mode !== 'paused') { // distant lightning, one soft pulse
     if (S.t > storm.next) { storm.t = S.t; storm.next = S.t + rnd(16, 34); setTimeout(() => { if (!sfx('thunder', {vol:0.75, vary:0.08, pan:rnd(-0.4, 0.4)})) { tone(58, 1.4, 'sawtooth', 0.05, 30); tone(41, 1.8, 'triangle', 0.07, 26); } }, 1100); }
     const e = S.t - storm.t, f = e < 0.6 ? Math.sin(e / 0.6 * Math.PI) * Math.exp(-e * 4) : 0;
-    hemi.intensity = 0.16 + f * 1.5; skyMat.uniforms.uFlash.value = f; }
+    hemi.intensity = SKY_FILL + f * 1.5; skyMat.uniforms.uFlash.value = f; }
   sigMat.color.copy(Math.sin(S.t * 5) > 0 ? SIG_ON : SIG_OFF); { const k = Math.sin(S.t * 11) > 0; polA.color.copy(k ? POL_R : POL_OFF); polB.color.copy(k ? POL_OFF : POL_B); }
   { const north = !!DISTRICTS[d].north; far.visible = !north; farN.visible = north; tramWire.visible = !DISTRICTS[d].noTram; roadU.uRoadDist.value = S.dist; }
   far.userData.beacon.visible = Math.sin(S.t * 3) > 0; updateTower(S.t, fogCol); blinkMat.color.copy(Math.sin(S.t * 8) > 0 ? BLINK_ON : BLINK_OFF);
@@ -2341,6 +2358,7 @@ function render() {
   const dd = DISTRICTS[d];
   setText('hDist', Math.floor(S.dist).toLocaleString() + ' m');
   setText('hScore', 'Score ' + score().toLocaleString() + '   Best ' + Math.max(S.best, score()).toLocaleString());
+  { const got = S.t - (S.tipFlash || -9) < 1.8; if (hudCache.got !== got) { hudCache.got = got; $('hPucks').parentNode.classList.toggle('got', got); } } // a reload the arrow pointed out lights up the counter
   setText('hDistrict', dd.name); setText('hStreet', dd.street);
   setText('hEnter', 'Now entering ' + dd.name); $('hEnter').style.opacity = S.banner > 0 ? 1 : 0;
   setText('hGap', Math.round(S.gap * 0.3) + ' m');
