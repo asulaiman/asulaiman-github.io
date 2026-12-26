@@ -104,6 +104,16 @@ button:focus-visible{outline:3px solid var(--sodium);outline-offset:2px}
 .namerow input{font:600 20px var(--body);color:var(--bone);background:var(--asphalt);border:2px solid #3a4a6a;padding:9px 12px;border-radius:2px}
 .namerow input:focus{outline:none;border-color:var(--sodium)}
 .namerow input.need{border-color:var(--ttc)}
+.starts{border:0;margin:0;padding:0;width:100%;max-width:480px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.starts legend{padding:0;margin-bottom:6px;font:600 13px var(--display);letter-spacing:.14em;text-transform:uppercase;color:var(--fog)}
+.starts label{position:relative;cursor:pointer;display:flex}
+.starts input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.starts span{flex:1;display:flex;flex-direction:column;gap:2px;padding:9px 10px;background:var(--asphalt);border:2px solid #3a4a6a;border-radius:2px}
+.starts b{font:800 20px var(--display);letter-spacing:.03em;text-transform:uppercase}
+.starts small{font-size:12px;line-height:1.3;color:var(--fog)}
+.starts input:checked + span{border-color:var(--sodium);background:#2a2416}
+.starts input:focus-visible + span{outline:3px solid var(--sodium);outline-offset:2px}
+@media (max-width:480px){.starts small{display:none} .starts span{padding:8px 10px}}
 .board{width:100%;max-width:420px}
 .board h2{margin:6px 0 8px;font:800 18px var(--display);letter-spacing:.12em;text-transform:uppercase;color:var(--sodium)}
 .board ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px;font-variant-numeric:tabular-nums}
@@ -114,7 +124,7 @@ button:focus-visible{outline:3px solid var(--sodium);outline-offset:2px}
 .board li .r{color:var(--fog);font:600 14px var(--display)}
 .board li .s{font:800 17px var(--display)}
 .board .lbnote{margin:6px 0 0;font-size:12px;color:var(--fog)}
-.board .empty{color:var(--fog);font-size:14px;padding:4px 0}
+.board .empty{display:block;color:var(--fog);font-size:14px;padding:4px 0}
 .rank{margin:0;font:800 20px var(--display);letter-spacing:.06em;color:var(--sodium);text-transform:uppercase}
 .againrow{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
 .ghost{font:600 15px var(--display);letter-spacing:.08em;text-transform:uppercase;background:none;color:var(--bone);border:1px solid #3a4a6a;padding:10px 16px;cursor:pointer}
@@ -150,7 +160,7 @@ button:focus-visible{outline:3px solid var(--sodium);outline-offset:2px}
   <div class="overlay" id="title">
     <div class="card">
       <div class="blade"><small>Toronto</small><h1>Hogtown Horde</h1></div>
-      <p id="intro">The city has fallen and the horde is right behind you. Run from Union Station through downtown, north up Yonge to Thornhill, then home through the east end: the Zoo, Scarborough and the Beaches. Every stumble lets them close in.</p>
+      <p id="intro">The city has fallen and the horde is right behind you. Every stumble lets them close in.</p>
       <dl class="keys">
         <dt>Switch lanes</dt><dd>Left and Right, or A and D. Swipe sideways on a phone.</dd>
         <dt>Jump</dt><dd>Space or Up. Press again in the air for extra height.</dd>
@@ -160,6 +170,11 @@ button:focus-visible{outline:3px solid var(--sodium);outline-offset:2px}
         <dt>Pick up</dt><dd>Pucks for ammo, a Tim Hortons coffee to pull away, tokens for points.</dd>
       </dl>
       <div class="namerow"><label for="pname">Runner name</label><input id="pname" type="text" maxlength="16" autocomplete="nickname" spellcheck="false" placeholder="Your name"></div>
+      <fieldset class="starts" id="starts"><legend>Start from</legend>
+        <label><input type="radio" name="from" value="union"><span><b>Union</b><small>Downtown first</small></span></label>
+        <label><input type="radio" name="from" value="yonge"><span><b>Yonge</b><small>Yorkville, heading north</small></span></label>
+        <label><input type="radio" name="from" value="east"><span><b>East End</b><small>Zoo, Bluffs, Beaches</small></span></label>
+      </fieldset>
       <button class="cta" id="start" type="button">Start running</button>
       <div class="board"><h2>Leaderboard</h2><ol id="lbTitle"></ol><p class="lbnote" id="lbNoteT"></p></div>
       <p style="font-size:12px;color:var(--fog)">Building photos via Wikimedia Commons by Arild Vågen, Qviri, Dillan Payne (CC BY-SA 4.0), Jim Henderson (CC BY 4.0), LingLass and Raysonho (CC0).</p>
@@ -177,7 +192,7 @@ button:focus-visible{outline:3px solid var(--sodium);outline-offset:2px}
         <div><span>Best</span><b id="oBest" class="hot">0</b></div>
       </div>
       <p class="rank" id="oRank"></p>
-      <div class="againrow"><button class="cta" id="again" type="button">Run again</button><button class="ghost" id="rename" type="button">Change name</button></div>
+      <div class="againrow"><button class="cta" id="again" type="button">Run again</button><button class="ghost" id="rename" type="button">Change name or start</button></div>
       <div class="board"><h2>Leaderboard</h2><ol id="lbOver"></ol><p class="lbnote" id="lbNoteO"></p></div>
     </div>
   </div>
@@ -234,6 +249,9 @@ const S = {mode:'title', t:0, dist:0, speed:11, slow:1, gap:70, sinceHit:9, puck
 const P = {lane:1, x:0, y:0, vy:0, ground:true, jumps:0, slide:0, slideDur:0, slideHold:false, slideQ:-9, inv:0, swing:0, shotT:0, shotFired:true, phase:0};
 let ents = [], shots = [], parts = [];
 try { S.best = +localStorage.getItem('hogtown-best') || 0; } catch (e) {}
+const STARTS = {union:{from:0, at:'Union Station'}, yonge:{from:3000, at:'Yorkville'}, east:{from:6000, at:'the Toronto Zoo'}};
+let START = 'union'; try { const k = localStorage.getItem('hogtown-start'); if (Object.prototype.hasOwnProperty.call(STARTS, k)) START = k; } catch (e) {}
+const mapAt = () => S.dist + STARTS[START].from; // S.dist is metres run, which sets score and difficulty; this is the place on the route
 
 /* ---------- audio ---------- */
 let ac = null;
@@ -735,7 +753,7 @@ road.material.onBeforeCompile = sh => {
 };
 function inPuddle(x, z) { // is this spot on the road inside one of the painted puddles, given how far the road has scrolled?
   let px = (x + 8) * 32; const v = (20 - z) / 16 + roadTex.offset.y, py = (1 - (v - Math.floor(v))) * 512;
-  if (Math.abs(x) < 1.15 && DISTRICTS[dIndex(S.dist - z)].noTram) px += 0.1525 * 512; // no streetcar line here: the centre strip shows the right lane's road, puddles included
+  if (Math.abs(x) < 1.15 && DISTRICTS[dIndex(mapAt() - z)].noTram) px += 0.1525 * 512; // no streetcar line here: the centre strip shows the right lane's road, puddles included
   for (const q of BLOBS) { let dx = px - q[0], dy = py - q[1]; if (dy > 256) dy -= 512; if (dy < -256) dy += 512;
     const c = Math.cos(q[4]), sn = Math.sin(q[4]), u = dx * c + dy * sn, w = -dx * sn + dy * c; if (u * u / (q[2] * q[2]) + w * w / (q[3] * q[3]) < 1) return true; }
   return false;
@@ -1388,7 +1406,7 @@ function kitFor(d, side, f, r) { // kits tied to a side of the street or a stret
   const ok = KITS[d].filter(k => (!k.side || k.side === side) && (!k.at || (f >= k.at[0] && f < k.at[1]))), span = k => k.at ? k.at[1] - k.at[0] : 9, min = Math.min(...ok.map(span)), list = ok.filter(k => span(k) < min + 1e-6);
   return list[Math.floor(r * list.length)]; }
 function skin(b) {
-  const wd = S.dist - b.g.position.z, d = dIndex(wd), r = hh(b.serial * 1.37 + b.side), kit = kitFor(d, b.side, (((wd % DLEN) + DLEN) % DLEN) / DLEN, r);
+  const wd = mapAt() - b.g.position.z, d = dIndex(wd), r = hh(b.serial * 1.37 + b.side), kit = kitFor(d, b.side, (((wd % DLEN) + DLEN) % DLEN) / DLEN, r);
   const ch = Math.floor(wd / LOOP) * LOOP + CITY_HALL, shown = !(b.side < 0 && Math.abs(wd - ch) < 34), kx = 8.15 + (kit.flush ? 0 : r * 0.7);
   if (b.kit) b.g.remove(b.kit);
   b.kit = instKit(kit); b.kit.scale.x = b.side; b.kit.position.x = b.side * kx; b.reach = shown ? kx + kit.gfront : 99; b.kit.visible = shown; b.g.add(b.kit);
@@ -1410,7 +1428,7 @@ function skin(b) {
 if (T.GLTFLoader && window.MeshoptDecoder && !/[?&]classic\b/.test(location.search)) new T.GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('models/zoo.json', gl => { // zoo animals from Sketchfab, posed and reduced in Blender (tools/zoo)
   const z = {}; for (const k of ['giraffe', 'rhino', 'tiger', 'grizzly', 'polar']) { const o = gl.scene.getObjectByName('Zoo_' + k); if (!o) return; const g = new T.Group(); o.position.x = o.position.z = 0; g.add(o); z[k] = g;
     g.traverse(q => { if (!q.isMesh) return; q.castShadow = true; q.receiveShadow = true; const m = q.material; m.envMapIntensity = 0.5; if (m.map) { m.emissiveMap = m.map; if (k === 'tiger') m.emissive.setRGB(0.24, 0.1, 0.03); else m.emissive.setScalar(k === 'polar' ? 0.12 : 0.3); } }); }
-  ZOO = z; for (const b of buildings) if (DISTRICTS[dIndex(S.dist - b.g.position.z)].name === 'Toronto Zoo') skin(b);
+  ZOO = z; for (const b of buildings) if (DISTRICTS[dIndex(mapAt() - b.g.position.z)].name === 'Toronto Zoo') skin(b);
 }, undefined, e => console.warn('zoo animals failed, the pens stay empty', e));
 // the two curved towers and the saucer
 const cityHall = new T.Group(); scene.add(cityHall);
@@ -1455,7 +1473,7 @@ const zebraMat = new T.MeshStandardMaterial({transparent:true, roughness:0.6, po
   for (let k = 0; k < 12; k++) { g.fillStyle = 'rgba(214,214,204,.8)'; g.fillRect(k * 21.33 + 4, 0, 13, 64); } g.globalCompositeOperation = 'destination-out';
   for (let i = 0; i < 260; i++) { g.fillStyle = 'rgba(0,0,0,' + hh(i) * 0.7 + ')'; g.fillRect(hh(i * 3.1) * 256, hh(i * 7.7) * 64, 3 + hh(i * 2) * 8, 2); } })});
 const inters = [];
-function setInter(it) { const d = DISTRICTS[dIndex(S.dist - it.g.position.z)]; it.a.material = signMat(d, d.streets[1 + it.serial % 2]); it.b.material = signMat(d, d.streets[0]); }
+function setInter(it) { const d = DISTRICTS[dIndex(mapAt() - it.g.position.z)]; it.a.material = signMat(d, d.streets[1 + it.serial % 2]); it.b.material = signMat(d, d.streets[0]); }
 for (let i = 0; i < 3; i++) {
   const g = new T.Group(), pole = gloss(0x3a3f4a), yel = gloss(0xd9a81f);
   for (const z of [6.5, -6.5]) { const zb = new T.Mesh(PLANE, zebraMat); zb.rotation.x = -Math.PI / 2; zb.scale.set(9.6, 3.2, 1); zb.position.set(0, 0.02, z); g.add(zb); }
@@ -2132,9 +2150,9 @@ function roam(e, dt, kind) { // kind: true = coyote, false = zombie, 'car'. Retu
   if (coyote && e.stuck > 0.35) { e.hop = e.hopDur = 0.8; e.hopH = 2.1; e.stuck = 0; return false; } // boxed in: leap the car (never the scaffolding)
   return stuck || (!e.hop && !!blockerAt(e.x, e, car ? brake : 0.8, coyote)); // still mid-sidestep: hold back rather than clip through
 }
-function zombie(lane, z, fast) { const d = dIndex(S.dist - z); add('zombie', lane, z, {fast, vs: (fast ? rnd(5, 7) : rnd(1, 2.2)) * (1 + 1.3 * clamp((S.dist - 600) / 2400, 0, 1)), top: d === 1 ? 0x3b4252 : pick(ZTOP), tie: d === 1}); }
+function zombie(lane, z, fast) { const d = dIndex(mapAt() - z); add('zombie', lane, z, {fast, vs: (fast ? rnd(5, 7) : rnd(1, 2.2)) * (1 + 1.3 * clamp((S.dist - 600) / 2400, 0, 1)), top: d === 1 ? 0x3b4252 : pick(ZTOP), tie: d === 1}); }
 function spawnRow() {
-  const d = Math.min(1, S.dist / 1500), z = SPAWN_Z, easy = S.dist < 160, here = DISTRICTS[dIndex(S.dist - z)], label = here.car;
+  const d = Math.min(1, S.dist / 1500), z = SPAWN_Z, easy = S.dist < 160, here = DISTRICTS[dIndex(mapAt() - z)], label = here.car;
   const opts = easy ? [['single', 3], ['zomb', 2], ['scaf', 1.5], ['low3', 1]] :
     [['single', 2], ['low3', 2], ['scaf', 2], ['tram', 1.6 + d], ['cars', 1.5 + d], ['zomb', 2.5], ['zline', d * 1.5], ['runner', d * 2], ['combo', d * 1.8 + 0.3], ['coyotes', S.dist > 220 ? (1.1 + d) * (here.name === 'Rosedale' ? 3 : here.name === 'Thornhill' ? 2 : 1) : 0], ['cyclist', S.dist > 180 ? 1.4 : 0], ['celeb', S.dist > 260 ? 0.9 : 0]];
   let tot = 0; for (const o of opts) tot += o[1];
@@ -2258,11 +2276,11 @@ function recordRun(run) {
   $('oRank').textContent = pos === 0 ? 'New top score!' : pos > 0 ? 'You placed #' + (pos + 1) : '';
 }
 function endGame() {
-  S.mode = 'over'; const sc = score(), d = DISTRICTS[dIndex(S.dist)];
+  S.mode = 'over'; const sc = score(), d = DISTRICTS[dIndex(mapAt())];
   sfx('stinger', {vol:0.7, vary:0});   // the game-over hit; the chase drums have just cut out
   if (sc > S.best) { S.best = sc; try { localStorage.setItem('hogtown-best', String(sc)); } catch (e) {} }
   $('overWhere').textContent = d.name;
-  $('overLine').textContent = 'The horde caught up with you on ' + d.street + ', ' + Math.floor(S.dist).toLocaleString() + ' metres from Union Station.';
+  $('overLine').textContent = 'The horde caught up with you on ' + d.street + ', ' + Math.floor(S.dist).toLocaleString() + ' metres after setting out from ' + STARTS[START].at + '.';
   $('oDist').textContent = Math.floor(S.dist).toLocaleString() + ' m'; $('oScore').textContent = sc.toLocaleString();
   $('oKills').textContent = S.kills; $('oBest').textContent = S.best.toLocaleString();
   recordRun({name:PLAYER.name, score:sc, dist:Math.floor(S.dist), kills:S.kills, where:d.name, at:Date.now()});
@@ -2309,7 +2327,7 @@ function scroll(dz) {
 
   for (const l of lights) l.shaft.visible = l.on && l.g.position.z > -80;
   for (const it of inters) { it.g.position.z += dz; if (it.g.position.z > 14) { it.g.position.z -= 270; it.serial += 3; setInter(it); } }
-  for (const v of vents) { v.g.position.z += dz; if (v.g.position.z > 14) v.g.position.z -= 208; v.g.visible = [0, 1, 2, 3, 6, 8, 9, 10].includes(dIndex(S.dist - v.g.position.z));
+  for (const v of vents) { v.g.position.z += dz; if (v.g.position.z > 14) v.g.position.z -= 208; v.g.visible = [0, 1, 2, 3, 6, 8, 9, 10].includes(dIndex(mapAt() - v.g.position.z));
     if (v.g.visible) v.puffs.forEach((sm, k) => { const t = (S.t * 0.3 + k / 10 + v.ph) % 1, sc = 0.8 + t * 3.0; sm.position.set(Math.sin(t * 5 + k) * 0.3 - v.side * t * 0.9, 0.25 + t * 4.6, Math.sin(k * 2.1) * 1.2 + t * 0.7); sm.scale.set(sc, sc * 1.15, 1); sm.material.opacity = Math.sin(t * Math.PI) * 0.55 * (1 - t * 0.35); sm.material.rotation = k + t * 0.8; }); }
   for (const q of clutter.concat(props)) { // keep kerbside things out of stoops and colonnade steps
     const side = Math.sign(q.g.position.x), z = q.g.position.z; let reach = 99;
@@ -2317,10 +2335,10 @@ function scroll(dz) {
     q.g.visible = reach > (q.clut ? 7.3 : 7.55); }
   for (const q of clutter) { q.g.position.z += dz; if (q.g.position.z > 14) { q.g.position.z -= 28 * 7.75; q.serial += 28; fillClutter(q); } }
   for (const q of props) { q.g.position.z += dz; if (q.g.position.z > 14) { q.g.position.z -= 14 * 15.5; q.serial += 14; q.g.remove(q.g.children[0]); q.g.add(PROPS[Math.floor(hh(q.serial * 3.7) * PROPS.length)].clone()); } }
-  for (const g of lanterns) { g.position.z += dz; if (g.position.z > 12) g.position.z -= 180; g.visible = dIndex(S.dist - g.position.z) === 4; }
+  for (const g of lanterns) { g.position.z += dz; if (g.position.z > 12) g.position.z -= 180; g.visible = dIndex(mapAt() - g.position.z) === 4; }
   stepRain(dz);
 
-  const lap = Math.floor((S.dist + 200) / LOOP), chz = S.dist - (lap * LOOP + CITY_HALL);
+  const lap = Math.floor((mapAt() + 200) / LOOP), chz = mapAt() - (lap * LOOP + CITY_HALL);
   cityHall.position.z = chz; cityHall.visible = chz > -220 && chz < 60;
 }
 
@@ -2336,7 +2354,7 @@ function update(dt) {
   S.dist += dz; scroll(dz);
   S.sinceHit += dt; S.cool -= dt; S.banner -= dt; S.shake = Math.max(0, S.shake - dt);
   if (S.sinceHit > 1.6) S.gap = Math.min(100, S.gap + lerp(3.2, 1.8, Math.min(1, S.dist / 1500)) * dt);
-  const dn = Math.floor(S.dist / DLEN); if (dn !== S.lastD) { if (S.lastD >= 0 && !sfx('chime', {vol:0.45, vary:0})) tone(660, 0.18, 'triangle', 0.05, 990); S.lastD = dn; S.banner = 2.8; }
+  const dn = Math.floor(mapAt() / DLEN); if (dn !== S.lastD) { if (S.lastD >= 0 && !sfx('chime', {vol:0.45, vary:0})) tone(660, 0.18, 'triangle', 0.05, 990); S.lastD = dn; S.banner = 2.8; }
 
   // player
   P.inv -= dt; if (P.shotT > 0) { P.shotT -= dt; if (!P.shotFired && 1 - P.shotT / SHOT_T >= 0.47) { P.shotFired = true; firePuck(); } } P.phase += dt * v * 1.15;
@@ -2443,7 +2461,7 @@ function setText(id, v) { if (hudCache[id] !== v) { hudCache[id] = v; $(id).text
 const puckEls = []; for (let k = 0; k < 9; k++) { const s = document.createElement('s'); $('hPucks').appendChild(s); puckEls.push(s); }
 function render() {
   // district colour, cross-faded over the last 10% of each district
-  const d = dIndex(S.dist), f = ((S.dist % DLEN) + DLEN) % DLEN / DLEN, t = clamp((f - 0.9) / 0.1, 0, 1), a = DISTRICTS[d].sky, b = DISTRICTS[(d + 1) % NDIST].sky;
+  const d = dIndex(mapAt()), f = ((mapAt() % DLEN) + DLEN) % DLEN / DLEN, t = clamp((f - 0.9) / 0.1, 0, 1), a = DISTRICTS[d].sky, b = DISTRICTS[(d + 1) % NDIST].sky;
   fogCol.setRGB(lerp(a[0], b[0], t) / 255, lerp(a[1], b[1], t) / 255, lerp(a[2], b[2], t) / 255).convertSRGBToLinear();
   scene.fog.color.copy(fogCol); skyMat.uniforms.uHorizon.value.copy(fogCol); skyMat.uniforms.uTime.value = S.t; renderer.setClearColor(fogCol);
   if (!REDUCED && S.mode !== 'paused') { // distant lightning, one soft pulse
@@ -2451,7 +2469,7 @@ function render() {
     const e = S.t - storm.t, f = e < 0.6 ? Math.sin(e / 0.6 * Math.PI) * Math.exp(-e * 4) : 0;
     hemi.intensity = SKY_FILL + f * 1.5; skyMat.uniforms.uFlash.value = f; }
   sigMat.color.copy(Math.sin(S.t * 5) > 0 ? SIG_ON : SIG_OFF); { const k = Math.sin(S.t * 11) > 0; polA.color.copy(k ? POL_R : POL_OFF); polB.color.copy(k ? POL_OFF : POL_B); }
-  { const north = !!DISTRICTS[d].north, woods = DISTRICTS[d].woods || 0; far.visible = !north && !woods; farN.visible = north; farE.forEach((m, i) => { m.visible = woods === i + 1; m.material.color.copy(fogCol).multiplyScalar(0.42); }); tramWire.visible = !DISTRICTS[d].noTram; roadU.uRoadDist.value = S.dist; }
+  { const north = !!DISTRICTS[d].north, woods = DISTRICTS[d].woods || 0; far.visible = !north && !woods; farN.visible = north; farE.forEach((m, i) => { m.visible = woods === i + 1; m.material.color.copy(fogCol).multiplyScalar(0.42); }); tramWire.visible = !DISTRICTS[d].noTram; roadU.uRoadDist.value = mapAt(); }
   far.userData.beacon.visible = Math.sin(S.t * 3) > 0; updateTower(S.t, fogCol); blinkMat.color.copy(Math.sin(S.t * 8) > 0 ? BLINK_ON : BLINK_OFF);
   for (const m of CAR_LAMP.LampBlink || []) m.emissiveIntensity = Math.sin(S.t * 8) > 0 ? 2.4 : 0;                                   // hazards
   { const k = Math.sin(S.t * 11) > 0; for (const m of CAR_LAMP.LampBar || []) { m.emissive.copy(k ? POL_BAR_R : POL_BAR_B); m.emissiveIntensity = 3; } } // red lens, then blue
@@ -2544,6 +2562,8 @@ hold($('bJump'), () => jump(true), () => jump(false));
 hold($('bSlide'), () => slide(true), () => slide(false));
 hold($('bShoot'), shoot); hold($('bLeft'), () => move(-1)); hold($('bRight'), () => move(1));
 $('start').addEventListener('click', begin);
+for (const r of document.querySelectorAll('#starts input')) { r.checked = r.value === START;
+  r.addEventListener('change', () => { START = r.value; S.dist = 0; try { localStorage.setItem('hogtown-start', START); } catch (e) {} buildings.forEach(skin); inters.forEach(setInter); }); } // the street behind the menu changes to match
 $('again').addEventListener('click', begin);
 $('rename').addEventListener('click', () => { $('over').hidden = true; $('title').hidden = false; S.mode = 'title'; $('hud').hidden = true; $('pname').focus(); $('pname').select(); });
 $('pause').addEventListener('click', e => { togglePause(); e.currentTarget.blur(); });
